@@ -167,3 +167,14 @@ body.own-ui .nav-item .icon { font-size: 20px; }
 body.own-ui .nav-item .label { color: var(--own-sub); }
 body.own-ui .nav-item.active { background: transparent !important; box-shadow: none !important; }
 body.own-ui .nav-item.active .label { color: var(--own-green) !important; }
+
+/* ---------- Главная: оставляем только статус, стратегии, свежие ставки,
+   автоставки и прибыль за 7 дней. Остальное скрыто (вернуть: удалить этот блок) ---------- */
+#page-dashboard > button.btn,
+#page-dashboard > .quick-actions,
+#page-dashboard > .stats-grid,
+#page-dashboard #lmDashboardCard,
+#page-dashboard #x2DashCard,
+#page-dashboard #anomaliesCard {
+    display: none !important;
+}
