@@ -106,6 +106,10 @@ def _anomaly_calc_result(rec, hg, ag):
 # ★ Троттлинг проверок аномалий: раньше каждые 15 мин заново запрашивались ВСЕ незакрытые матчи (до 8000 запросов в сутки)
 _ANOM_STATE_FILE = os.path.join(DATA_DIR, 'anomaly_check_state.json')
 _ANOM_MAX_PER_RUN = 40
+# После стольких подряд неудачных проверок (нет ответа API) матч помечается 'unknown',
+# чтобы не висеть в очереди вечно. Отменённые/перенесённые матчи тоже помечаются сразу.
+_ANOM_MAX_FAILS = 4
+_ANOM_DEAD_STATUSES = ('PST', 'CANC', 'ABD', 'AWD', 'WO')
 
 
 def _anom_state_load():
@@ -129,7 +133,7 @@ def _anom_due(st, fid, now):
     e = st.get(str(fid))
     if not e:
         return True
-    first, last = e
+    first, last = e[0], e[1]
     age = now - first
     gap = 7200 if age < 3 * 86400 else 86400 if age < 10 * 86400 else 7 * 86400
     return now - last >= gap
@@ -150,6 +154,7 @@ def update_anomaly_results():
             lines = f.readlines()
 
         finals = {}
+        dead = set()
         checked = set()
         api_errors = 0
         import time as _time
@@ -173,15 +178,24 @@ def update_anomaly_results():
                 break
             _calls += 1
             _e = _st.get(str(fid))
-            _st[str(fid)] = [(_e[0] if _e else _now), _now]
+            _fails = _e[2] if (_e and len(_e) > 2) else 0
+            _st[str(fid)] = [(_e[0] if _e else _now), _now, _fails]
             md = football_api.get_match_result(fid)
             if not md:
                 api_errors += 1
+                _fails += 1
+                _st[str(fid)][2] = _fails
+                if _fails >= _ANOM_MAX_FAILS:
+                    dead.add(fid)
                 logger.warning(
                     f"⚠️ API error для fid={fid}: "
                     f"{rec.get('home')} vs {rec.get('away')} "
-                    f"(повторная попытка через 30 мин)"
+                    f"(попытка {_fails}/{_ANOM_MAX_FAILS})"
                 )
+                continue
+            _st[str(fid)][2] = 0
+            if md.get('status') in _ANOM_DEAD_STATUSES:
+                dead.add(fid)
                 continue
             if not md.get('is_final'):
                 continue
@@ -191,12 +205,12 @@ def update_anomaly_results():
                 continue
             finals[fid] = (hg, ag)
 
-        for _f in finals:
+        for _f in list(finals) + list(dead):
             _st.pop(str(_f), None)
         _anom_state_save(_st)
 
         updated = 0
-        if finals:
+        if finals or dead:
             with _jsonl_lock:
                 with open(path, 'r', encoding='utf-8') as f:
                     lines = f.readlines()
@@ -208,8 +222,8 @@ def update_anomaly_results():
                         new_lines.append(line)
                         continue
                     fid = rec.get('fixture_id')
-                    if (fid in finals and
-                            (not rec.get('result') or rec['result'] in ('pending', None))):
+                    _is_open = (not rec.get('result') or rec['result'] in ('pending', None))
+                    if fid in finals and _is_open:
                         hg, ag = finals[fid]
                         res = _anomaly_calc_result(rec, hg, ag)
                         if res:
@@ -218,6 +232,11 @@ def update_anomaly_results():
                             rec['away_goals'] = ag
                             rec['settled_at'] = datetime.now().isoformat()
                             updated += 1
+                    elif fid in dead and _is_open:
+                        # Нет результата или матч отменён: снимаем с очереди, в статистику не идёт
+                        rec['result'] = 'unknown'
+                        rec['settled_at'] = datetime.now().isoformat()
+                        updated += 1
                     new_lines.append(json.dumps(rec, ensure_ascii=False) + '\n')
                 if updated > 0:
                     _atomic_write_lines(path, new_lines)
