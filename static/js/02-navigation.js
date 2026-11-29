@@ -30,6 +30,7 @@ function switchPage(page) {
     }
 
     currentPage = page;
+    document.body.classList.toggle('on-dashboard', page === 'dashboard');
     haptic(6);
 
     if (page !== 'live' && liveRefreshInterval) {
