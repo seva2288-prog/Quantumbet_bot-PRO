@@ -53,6 +53,34 @@ __all__ = [
 
 
 # ============================================================
+# ★ НАБЛЮДЕНИЕ LINE MOVEMENT: только запись, на ставки не влияет.
+# Все матчи с замером движения кэфа пишутся в lm_shadow.jsonl,
+# чтобы потом сравнить пороги на реальных данных.
+# ============================================================
+import threading as _lm_th
+_LM_SHADOW_FILE = os.path.join(DATA_DIR, 'lm_shadow.jsonl')
+_LM_SHADOW_LAST = {}
+_LM_SHADOW_LOCK = _lm_th.Lock()
+
+
+def _lm_shadow_log(fid, rec):
+    try:
+        now = time.time()
+        key = str(fid)
+        prev = _LM_SHADOW_LAST.get(key)
+        # не пишем повторно, если с прошлой записи прошло меньше 2 часов и движение почти не изменилось
+        if prev and now - prev[0] < 7200 and abs(prev[1] - rec['change_pct']) < 0.5:
+            return
+        _LM_SHADOW_LAST[key] = (now, rec['change_pct'])
+        rec = dict(rec, ts=datetime.now().isoformat(timespec='seconds'), fid=fid)
+        with _LM_SHADOW_LOCK:
+            with open(_LM_SHADOW_FILE, 'a', encoding='utf-8') as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+    except Exception:
+        pass
+
+
+# ============================================================
 # ★ ПОТОК 5: LINE MOVEMENT (v5.2 — с фиксами и фильтром Scotland)
 # ============================================================
 @timing_decorator()
@@ -264,6 +292,24 @@ def find_line_movement_matches(matches):
             if hours_diff < MIN_SPAN_HOURS:
                 stats['time_filter'] += 1
                 continue
+
+            # наблюдение (только запись в файл, решения ниже не меняются)
+            _lm_shadow_log(fid, {
+                'home': meta.get('home', ''),
+                'away': meta.get('away', ''),
+                'league': league_name,
+                'league_id': meta.get('league_id'),
+                'match_time': meta.get('match_time'),
+                'sel': sel,
+                'old_odds': round(old_odds, 3),
+                'new_odds': round(new_odds, 3),
+                'change_pct': round(change_pct, 2),
+                'hours_diff': round(hours_diff, 2),
+                'snaps': len(snaps_sorted),
+                'league_ok': meta.get('league_id') in LM_IDS,
+                'drop_ok': DROP_LOW <= change_pct <= DROP_HIGH,
+                'odds_ok': MIN_ODDS <= new_odds <= MAX_ODDS,
+            })
 
             # 6) направление
             is_drop = DROP_LOW <= change_pct <= DROP_HIGH
