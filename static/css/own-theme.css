@@ -151,6 +151,8 @@ body.own-ui .header {
     border-radius: var(--own-radius) !important;
 }
 body.own-ui .bottom-nav {
+    position: fixed !important;
+    transform: none !important;
     left: 0 !important;
     right: 0 !important;
     bottom: 0 !important;
