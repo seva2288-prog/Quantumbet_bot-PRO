@@ -116,9 +116,86 @@ class AutoBetManager:
             logger.error(f"AutoBetManager.place_bet: {e}")
             return False
 
+    # ---------- Пары двойного шанса: П2+X2 и П1+1X ----------
+    # Ставка, если оба исхода пары двигаются в одну сторону (оба растут или оба падают).
+    # Каждая нога — виртуальная ставка, 1.5% банка. Одна пара — одна ставка на ногу.
+    DC_PAIR_STAKE_PCT = 0.015
+    DC_PAIR_MIN_MOVE = 1.0     # минимум % движения каждого кэфа
+    DC_PAIR_MAX_MOVE = 50.0    # выше — считаем ошибкой данных
+    DC_PAIR_DEFS = (
+        (('1X2', '2', 'П2'), ('DC', 'X2', 'X2')),
+        (('1X2', '1', 'П1'), ('DC', '1X', '1X')),
+    )
+
+    def place_dc_pairs(self):
+        if not self.enabled:
+            return 0
+        try:
+            now_msk = datetime.utcnow() + timedelta(hours=3)
+            cutoff = (datetime.utcnow() - timedelta(hours=72)).strftime('%Y-%m-%d %H:%M:%S')
+            rows = storage.get_snapshots_since(cutoff)
+            if not rows:
+                return 0
+            series = defaultdict(list)
+            meta = {}
+            for r in rows:
+                series[(r['fixture_id'], r['market'], r['selection'])].append(
+                    (r['created_at'], float(r['odds'] or 0)))
+                meta[r['fixture_id']] = r
+
+            def move(key):
+                pts = sorted(series.get(key, []))
+                if len(pts) < 2 or pts[0][1] <= 1.01 or pts[-1][1] <= 1.01:
+                    return None, None
+                return pts[-1][1], (pts[-1][1] / pts[0][1] - 1) * 100
+
+            state = self.get_state()
+            stake = round(state['bank'] * self.DC_PAIR_STAKE_PCT, 2)
+            if state['bank'] <= 0 or stake < 1:
+                return 0
+            placed = 0
+            for fid, m in meta.items():
+                try:
+                    kick = datetime.strptime(m.get('match_time', ''), "%d.%m.%Y %H:%M")
+                except Exception:
+                    continue
+                if not (now_msk < kick < now_msk + timedelta(hours=48)):
+                    continue
+                for (mk1, sel1, bt1), (mk2, sel2, bt2) in self.DC_PAIR_DEFS:
+                    o1, p1 = move((fid, mk1, sel1))
+                    o2, p2 = move((fid, mk2, sel2))
+                    if o1 is None or o2 is None:
+                        continue
+                    if not (self.DC_PAIR_MIN_MOVE <= abs(p1) <= self.DC_PAIR_MAX_MOVE and
+                            self.DC_PAIR_MIN_MOVE <= abs(p2) <= self.DC_PAIR_MAX_MOVE):
+                        continue
+                    if (p1 > 0) != (p2 > 0):
+                        continue
+                    for bt, odds in ((bt1, o1), (bt2, o2)):
+                        key = f"{m.get('home')}_{m.get('away')}_{m.get('match_time', '')}_{bt}_DCPAIR"
+                        ok = storage.autobet_insert(
+                            match_key=key,
+                            home=m.get('home', ''), away=m.get('away', ''),
+                            league=m.get('league', ''), match_time=m.get('match_time', ''),
+                            fixture_id=fid,
+                            bet_label=f"{bt} (пара, оба {'↑' if p1 > 0 else '↓'})",
+                            bet_type=bt, odds=odds, stake=stake,
+                            ev=0, prob=0, bookmaker='DC-пара',
+                        )
+                        if ok:
+                            placed += 1
+                            logger.info(f"💸 ПАРА DC: {m.get('home')} vs {m.get('away')} {bt} @ {odds}")
+            if placed:
+                logger.info(f"💸 Ставок по парам двойного шанса: {placed}")
+            return placed
+        except Exception as e:
+            logger.error(f"place_dc_pairs: {e}")
+            return 0
+
     def place_bets_from_cache(self):
         if not self.enabled:
             return 0
+        self.place_dc_pairs()
         try:
             cache = storage.load_cache()
             top = cache.get('top_matches', [])
