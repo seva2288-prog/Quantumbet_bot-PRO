@@ -145,6 +145,14 @@ def schedule_updates():
         replace_existing=True, misfire_grace_time=300,
         coalesce=True, max_instances=1
     )
+    # Режим наблюдения Poisson: дописываем результаты в poisson_shadow.jsonl (ставки не затрагивает)
+    from botcore.poisson_shadow import shadow_settle as _shadow_settle
+    scheduler.add_job(
+        func=safe_job(lambda: _shadow_settle(football_api, limit=20), "poisson_shadow_settle"),
+        trigger='interval', minutes=60, id='poisson_shadow_settle',
+        replace_existing=True, misfire_grace_time=300,
+        coalesce=True, max_instances=1
+    )
     scheduler.start()
     logger.info("⏰ Авто-обновление: 30м + аномалии: 15м")
 
