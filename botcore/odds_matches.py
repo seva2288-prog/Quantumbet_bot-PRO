@@ -124,6 +124,9 @@ def update_odds_for_matches(matches):
                     storage.save_odds_snapshot(fid, '1X2', 'X', fo['draw_odds'], 'Fix', home, away, league)
                 if fo.get('away_odds', 0) > 1.01:
                     storage.save_odds_snapshot(fid, '1X2', '2', fo['away_odds'], 'Fix', home, away, league)
+                for _sel, _key in (('1X', '1x_odds'), ('X2', 'x2_odds')):
+                    if (fo.get(_key) or 0) > 1.01:
+                        storage.save_odds_snapshot(fid, 'DC', _sel, fo[_key], 'Fix', home, away, league)
                     logger.info(f"✅ [SNAPSHOT FIX] Сохранен снимок: {home} vs {away} | П2: {fo['away_odds']}")
                 
                 saved_count += 1
@@ -400,6 +403,23 @@ def get_matches_with_factors():
                         'home_id': hid, 'away_id': aid,
                         'referee': fixture.get('referee'),
                     }
+
+                    # Режим наблюдения Poisson: только запись прогноза, на ставки не влияет
+                    try:
+                        from botcore.poisson_shadow import shadow_log_fixture
+                        _dt = fixture.get('date') or ''
+                        _mt = ''
+                        try:
+                            from datetime import datetime as _dtm, timezone as _tz, timedelta as _td
+                            _mt = (_dtm.fromisoformat(_dt.replace('Z', '+00:00'))
+                                   .astimezone(_tz(_td(hours=3)))).strftime('%d.%m.%Y %H:%M')
+                        except Exception:
+                            pass
+                        shadow_log_fixture(
+                            mid, teams.get('home', {}).get('name'), teams.get('away', {}).get('name'),
+                            (m.get('league') or {}).get('name'), _mt, hid, aid)
+                    except Exception as _e:
+                        logger.debug(f"poisson shadow hook: {_e}")
 
                     weather = None
                     venue = fixture.get('venue', {})
