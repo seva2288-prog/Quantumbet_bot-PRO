@@ -397,7 +397,8 @@ class FootballAPI:
             f = data['response'][0]
             score = f.get('score', {})
             halftime = score.get('halftime', {})
-            status = f.get('status', {})
+            # В ответе API статус лежит в fixture.status, а не на верхнем уровне
+            status = (f.get('fixture') or {}).get('status') or f.get('status') or {}
             result = {
                 'goals': {
                     'home': f.get('goals', {}).get('home'),
