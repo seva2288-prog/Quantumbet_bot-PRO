@@ -413,7 +413,9 @@ class FootballAPI:
                 'is_final': status.get('short') in FINAL_STATUSES,
                 'is_live': status.get('short') in LIVE_STATUSES,
             }
-            self.cache.set(cache_key, result)
+            # Не кэшируем неполный ответ (без статуса): иначе подставленный 'NS' залипает в кэше
+            if status.get('short'):
+                self.cache.set(cache_key, result)
             return result
         except Exception as e:
             logger.error(f"Ошибка результата {fixture_id}: {e}")
