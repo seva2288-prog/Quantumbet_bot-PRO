@@ -174,9 +174,19 @@ def _fetch_live_batch(today_str):
     return out
 
 
+_SIGNAL_TITLES = {
+    'line_movement': '📈 <b>СИГНАЛ Line Movement</b>',
+    'value': '💎 <b>СИГНАЛ Value</b> (рынок)',
+    'tm25_premium': '🔥 <b>СИГНАЛ ТМ 2.5 PREMIUM</b> (рынок)',
+    'tm25_standard': '⭐ <b>СИГНАЛ ТМ 2.5</b> (рынок)',
+    '70_percent': '🎯 <b>СИГНАЛ Top</b> (рынок)',
+}
+
+
 def _persist_lm_picks(picks):
-    """Сигналы Line Movement -> кэш (вкладки Матчи/Live) + история (pending;
-    счёт и результат проставит update_pending_bets после финала) + автоставки."""
+    """Сигналы (Line Movement и рыночные стратегии) -> кэш (вкладки Матчи/Live)
+    + история (pending; счёт и результат проставит update_pending_bets после финала)
+    + сигнал в Telegram + автоставки + учёт CLV."""
     if not picks:
         return []
     for p in picks:
@@ -221,22 +231,25 @@ def _persist_lm_picks(picks):
             'match_time': md.get('match_time', ''),
             'fixture_id': fid,
             'bookmaker': bb.get('bookmaker', '—'),
-            'engine': 'line_movement', 'source': 'line_movement',
-            'weather_reason': '', 'llm_reason': '',
-            'steam_move': True, 'clv_adjusted': True, 'score': 0,
+            'engine': md.get('source') or 'line_movement',
+            'source': md.get('source') or 'line_movement',
+            'weather_reason': md.get('weather_reason', ''),
+            'llm_reason': bb.get('llm_reason', ''),
+            'steam_move': (md.get('source') or 'line_movement') == 'line_movement',
+            'clv_adjusted': True, 'score': 0,
         })
         added += 1
         new_picks.append(md)
     if added:
         storage.save_history(history)
-        logger.info(f"📝 LM: добавлено в историю {added}")
+        logger.info(f"📝 Сигналы: добавлено в историю {added}")
     # Telegram-сигнал для ручной ставки (только новые, без повторов)
     if getattr(Config, 'LM_TELEGRAM_SIGNALS', True):
         import html as _html
         for md in new_picks:
             try:
                 bb = md.get('best_bet', {}) or {}
-                txt = (f"📈 <b>СИГНАЛ Line Movement</b>\n\n"
+                txt = (f"{_SIGNAL_TITLES.get(md.get('source'), '🎯 <b>СИГНАЛ</b>')}\n\n"
                        f"🏟️ {_html.escape(str(md.get('home', '')))} vs {_html.escape(str(md.get('away', '')))}\n"
                        f"🏆 {_html.escape(str(md.get('league', '')))}\n"
                        f"🎯 {_html.escape(str(bb.get('label', '—')))} @ {bb.get('odds', '—')}\n"
