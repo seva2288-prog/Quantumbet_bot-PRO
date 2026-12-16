@@ -241,3 +241,59 @@ def build_digest(days=7, now=None):
     except Exception as e:
         out['logs_error'] = f"{type(e).__name__}: {e}"
     return out
+
+
+# ------------------------------------------------------------
+# сообщения от внешнего разбора (POST /api/admin/notify)
+# ------------------------------------------------------------
+TG_LIMIT = 4000
+HEADER = '🤖 Claude · разбор'
+
+
+def split_message(text, limit=TG_LIMIT):
+    """Режет текст на куски ≤ limit, по возможности по пустой строке или переносу."""
+    text = (text or '').strip()
+    parts = []
+    while len(text) > limit:
+        cut = text.rfind('\n\n', 0, limit)
+        if cut < limit // 2:
+            cut = text.rfind('\n', 0, limit)
+        if cut < limit // 2:
+            cut = limit
+        parts.append(text[:cut].rstrip())
+        text = text[cut:].lstrip('\n')
+    if text:
+        parts.append(text)
+    return parts
+
+
+def send_admin_message(text, html=False, post=None):
+    """Отправляет текст только в личный чат админа (не в канал). Возвращает (ok, ошибка)."""
+    from app.config import Config
+    if post is None:
+        import requests
+        post = requests.post
+    token = getattr(Config, 'TELEGRAM_TOKEN', '')
+    chat_id = getattr(Config, 'ADMIN_CHAT_ID', '')
+    if not token or not chat_id:
+        return False, 'TELEGRAM_TOKEN или ADMIN_CHAT_ID не заданы'
+    parts = split_message(text)
+    if not parts:
+        return False, 'пустой текст'
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    for i, part in enumerate(parts):
+        head = HEADER + (f' ({i + 1}/{len(parts)})' if len(parts) > 1 else '')
+        body = {'chat_id': chat_id, 'text': f"{head}\n\n{part}", 'disable_web_page_preview': True}
+        if html:
+            import html as _h
+            body['text'] = f"<b>{_h.escape(head)}</b>\n\n{part}"
+            body['parse_mode'] = 'HTML'
+        r = post(url, json=body, timeout=15)
+        if getattr(r, 'status_code', 0) != 200 and html:
+            # битая HTML-разметка — повторяем простым текстом, чтобы сообщение не потерялось
+            body = {'chat_id': chat_id, 'text': f"{head}\n\n{part}", 'disable_web_page_preview': True}
+            r = post(url, json=body, timeout=15)
+        if getattr(r, 'status_code', 0) != 200:
+            return False, f"Telegram {getattr(r, 'status_code', '?')}: {str(getattr(r, 'text', ''))[:200]}"
+        time.sleep(0.5)
+    return True, None

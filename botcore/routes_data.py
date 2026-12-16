@@ -173,6 +173,23 @@ def api_weekly_digest():
     return jsonify(ops_digest.build_digest(days))
 
 
+@app.route('/api/admin/notify', methods=['POST'])
+def api_admin_notify():
+    """Текст внешнего разбора (Claude) → личный чат админа в Telegram (нужен X-Admin-Token)."""
+    from botcore import ops_digest
+    body = request.get_json(silent=True) or {}
+    text = str(body.get('text') or '')
+    if not text.strip():
+        return jsonify({'status': 'error', 'error': 'text пустой'}), 400
+    if len(text) > 20000:
+        return jsonify({'status': 'error', 'error': 'text длиннее 20000 символов'}), 400
+    ok, err = ops_digest.send_admin_message(text, html=bool(body.get('html')))
+    if not ok:
+        logger.warning(f"admin notify: {err}")
+        return jsonify({'status': 'error', 'error': err}), 502
+    return jsonify({'status': 'ok'})
+
+
 @app.route('/api/matches_log', methods=['GET'])
 def api_matches_log():
     try:
