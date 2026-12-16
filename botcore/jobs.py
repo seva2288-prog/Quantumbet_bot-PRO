@@ -60,6 +60,7 @@ __all__ = [
     'schedule_performance_report',
     'schedule_autobet',
     'schedule_clv_tracker',
+    'schedule_late85',
     'MAX_BACKUPS',
     'cleanup_old_backups',
     'cleanup_old_data',
@@ -252,6 +253,28 @@ def schedule_clv_tracker():
     )
     scheduler.start()
     logger.info("📊 CLV-учёт: закрытие каждые 10 мин, отчёт по понедельникам")
+
+
+def schedule_late85():
+    """Бумажный трекинг «гол после 85'»: снимок лайв-кэфов каждые 2 мин, отчёт по понедельникам."""
+    if not getattr(Config, 'LATE85_TRACKING_ENABLED', True):
+        return
+    from botcore import late85
+    scheduler = BackgroundScheduler(timezone='Europe/Moscow')
+    scheduler.add_job(
+        func=safe_job(late85.late85_job, "late85"),
+        trigger='interval', minutes=2, id='late85',
+        replace_existing=True, max_instances=1,
+        misfire_grace_time=60, coalesce=True
+    )
+    scheduler.add_job(
+        func=safe_job(late85.send_weekly_report, "late85_report"),
+        trigger='cron', day_of_week='mon', hour=10, minute=5,
+        id='late85_report', replace_existing=True,
+        misfire_grace_time=6 * 3600, coalesce=True
+    )
+    scheduler.start()
+    logger.info("⏱ late85: трекинг лайв-кэфов на 85' каждые 2 мин")
 
 
 MAX_BACKUPS = 1

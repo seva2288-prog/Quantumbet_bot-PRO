@@ -112,6 +112,7 @@ if __name__ == "__main__":
     schedule_auto_backup()
     schedule_autobet()
     schedule_clv_tracker()
+    schedule_late85()
 
     try:
         WEBHOOK_URL = (os.getenv('RENDER_EXTERNAL_URL', 'https://quantumbet-bot-pro.onrender.com') + '/webhook')
