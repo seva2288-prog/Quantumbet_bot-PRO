@@ -231,7 +231,8 @@ def upcoming_fixtures(get_matches=None, now=None, league_ids=None):
 # ------------------------------------------------------------
 SOURCE_NAMES = {'line_movement': 'Line Movement', '70_percent': 'Топ (70%+)', 'value': 'Value',
                 'tm25_premium': 'ТМ 2.5', 'tm25_standard': 'ТМ 2.5', 'x2': 'X2',
-                'probable': 'Вероятные исходы'}
+                'probable': 'Вероятные исходы',
+                'paper_nl_draw': 'Бумага: ничья Эредивизи', 'paper_pt_home': 'Бумага: гранды Португалии дома'}
 
 
 def _week(s):
@@ -270,14 +271,15 @@ def clv_weekly(weeks=12, now=None):
         r['week'] = _week(r['created_at'])
         r['strategy'] = SOURCE_NAMES.get(r['source'], r['source'] or '—')
     wk_list = sorted({r['week'] for r in rows if r['week']})
-    by_week = {w: _agg([r for r in rows if r['week'] == w]) for w in wk_list}
+    real = [r for r in rows if not str(r['source'] or '').startswith('paper_')]   # бумага не в итогах
+    by_week = {w: _agg([r for r in real if r['week'] == w]) for w in wk_list}
     by_strategy = {}
     for name in sorted({r['strategy'] for r in rows}):
         sub = [r for r in rows if r['strategy'] == name]
         a = _agg(sub)
         a['weeks'] = {w: _agg([r for r in sub if r['week'] == w])['avg_clv'] for w in wk_list}
         by_strategy[name] = a
-    return {'weeks': wk_list, 'total': _agg(rows), 'by_week': by_week, 'by_strategy': by_strategy}
+    return {'weeks': wk_list, 'total': _agg(real), 'by_week': by_week, 'by_strategy': by_strategy}
 
 
 # ------------------------------------------------------------

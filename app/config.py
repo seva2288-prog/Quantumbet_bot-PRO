@@ -100,6 +100,9 @@ class Config:
     PROBABLE_MIN_PROB = float(os.getenv("PROBABLE_MIN_PROB", "60"))   # %
     PROBABLE_MAX_PICKS = int(os.getenv("PROBABLE_MAX_PICKS", "10"))
     PROBABLE_TOP_N = int(os.getenv("PROBABLE_TOP_N", "5"))
+    # Бумажные стратегии (botcore/paper.py): ничьи Эредивизи и гранды Португалии дома
+    # только пишутся в CLV-трекер (без сигналов и автоставок), отдельной строкой в отчёте.
+    PAPER_STRATEGIES_ENABLED = os.getenv("PAPER_STRATEGIES_ENABLED", "true").lower() in ("1", "true", "yes")
     MIN_ODDS = 1.40
     MAX_ODDS = 8.00
 
