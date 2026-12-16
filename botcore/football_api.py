@@ -177,6 +177,8 @@ class FootballAPI:
                     raise APIErrorRetry("Rate limit")
                 if 'api key' in err_str or 'token' in err_str:
                     raise APIErrorFatal(f"Ошибка ключа: {data['errors']}")
+                # Раньше молча возвращали None: истёкшая подписка выглядела как «матчей нет».
+                logger.warning(f"⚠️ API-Football {endpoint}: {data['errors']}")
                 return None
             return data
         except requests.exceptions.Timeout:
