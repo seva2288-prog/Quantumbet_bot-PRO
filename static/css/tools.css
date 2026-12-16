@@ -111,3 +111,25 @@ body .bottom-nav .nav-item .nav-badge { top: 4px; right: calc(50% - 22px); }
     box-shadow: none !important;
 }
 [data-theme="light"] body .bottom-nav .nav-item.active .label { color: #059669 !important; }
+
+/* Экран загрузки: иконка-спираль из ярлыка, логотип чуть выше центра, читаемые подписи */
+#loadingScreen .loading-logo { margin-top: -10vh; }
+#loadingScreen .loading-icon {
+    display: block; width: 88px; height: 88px; margin: 0 auto 22px;
+    border-radius: 22px;
+    box-shadow: 0 0 40px rgba(124, 58, 237, 0.35), 0 0 80px rgba(16, 185, 129, 0.18);
+    animation: loadingIconIn 0.8s ease both, loadingIconGlow 3s ease-in-out 0.8s infinite alternate;
+}
+@keyframes loadingIconIn { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+@keyframes loadingIconGlow {
+    from { box-shadow: 0 0 30px rgba(124, 58, 237, 0.28), 0 0 60px rgba(16, 185, 129, 0.12); }
+    to   { box-shadow: 0 0 46px rgba(124, 58, 237, 0.45), 0 0 90px rgba(16, 185, 129, 0.22); }
+}
+#loadingScreen .loading-logo-sub { color: rgba(236, 253, 245, 0.72); font-weight: 500; }
+#loadingScreen .loading-text {
+    color: rgba(236, 253, 245, 0.6); font-size: 12px; letter-spacing: 0.3px; text-transform: none;
+    min-height: 16px; max-width: 280px; margin-left: auto; margin-right: auto;
+}
+[data-theme="light"] #loadingScreen .loading-logo-sub { color: rgba(6, 78, 59, 0.75); }
+[data-theme="light"] #loadingScreen .loading-text { color: rgba(6, 78, 59, 0.6); }
+@media (prefers-reduced-motion: reduce) { #loadingScreen .loading-icon { animation: none; } }

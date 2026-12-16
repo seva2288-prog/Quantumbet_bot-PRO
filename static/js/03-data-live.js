@@ -291,13 +291,24 @@ function dmNotifyChanges() {
 }
 setInterval(dmAutoRefresh, 45000);
 
+// Подпись на экране загрузки: что сейчас происходит
+function setLoadingStatus(text) {
+    const el = document.getElementById('loadingStatus');
+    const scr = document.getElementById('loadingScreen');
+    if (el && scr && !scr.classList.contains('hidden')) el.textContent = text;
+}
+// Render будит сервер до минуты: если загрузка затянулась, честно говорим об этом
+setTimeout(() => setLoadingStatus('Сервер просыпается, это может занять до минуты…'), 7000);
+
 async function loadPageData(page) {
     if (isLoading) return;
     isLoading = true;
     try {
+        setLoadingStatus('Загружаю ставки…');
         const response = await fetch(API_BASE + '/api/all_data?t=' + Date.now());
         if (!response.ok) throw new Error('Сервер: ' + response.status);
         const data = await response.json();
+        setLoadingStatus('Загружаю матчи…');
         try {
             const mResp = await fetch(API_BASE + '/api/matches?t=' + Date.now());
             if (mResp.ok) {
