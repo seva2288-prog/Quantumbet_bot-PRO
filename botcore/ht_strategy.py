@@ -208,11 +208,18 @@ def api_strategy_board():
     try:
         min_n = int(request.args.get('min_n', 30))
         rows = []
-        for src, v in (_compute_all_strategy_clv(days=30) or {}).items():
-            n = int(v.get('count') or 0)
-            avg = float(v.get('avg_clv') or 0)
-            color = 'grey' if n < min_n else ('green' if avg > 0 else 'red')
-            rows.append({'name': _STRAT_NAMES.get(src, src), 'metric': 'CLV', 'value': avg, 'n': n, 'color': color})
+        # CLV против закрытия Pinnacle по всем сигналам бота (clv_tracker): рыночные стратегии
+        # показываются всегда, даже пока ставок мало, чтобы было видно, что они работают.
+        from botcore import app_tools
+        by = (app_tools.clv_weekly(weeks=5) or {}).get('by_strategy') or {}
+        for name in ('Line Movement', 'Топ (70%+)', 'Value', 'ТМ 2.5'):
+            by.setdefault(name, {'avg_clv': None, 'n_clv': 0, 'n': 0})
+        for name, v in by.items():
+            n = int(v.get('n_clv') or 0)
+            avg = v.get('avg_clv')
+            color = 'grey' if n < min_n or avg is None else ('green' if avg > 0 else 'red')
+            rows.append({'name': name, 'metric': 'CLV %', 'value': round(avg, 2) if avg is not None else 0,
+                         'n': n, 'picks': int(v.get('n') or 0), 'color': color})
         done = [s for s in _sig_load().values() if s.get('result')]
         if True:
             n = len(done)
@@ -229,7 +236,7 @@ def api_strategy_board():
         except Exception as e:
             logger.warning(f"strategy_board ht_zero: {e}")
         order = {'green': 0, 'grey': 1, 'red': 2}
-        rows.sort(key=lambda r: (order[r['color']], -r['n']))
+        rows.sort(key=lambda r: ('(тест)' in r['name'], order[r['color']], -r['n']))
         return jsonify({'status': 'ok', 'min_n': min_n, 'rows': rows})
     except Exception as e:
         logger.exception(f"api_strategy_board error: {e}")

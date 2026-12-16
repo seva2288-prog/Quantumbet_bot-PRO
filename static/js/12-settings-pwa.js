@@ -415,10 +415,7 @@ function startKeepAlive() {
             if (el) el.textContent = '✅ ' + new Date().toLocaleTimeString();
         } catch (e) {}
     }, KEEPALIVE_MS);
-    const el = document.createElement('div');
-    el.id = 'keepAliveStatus';
-    el.textContent = '🔄 Пинг активен';
-    document.body.appendChild(el);
+    // значок «Пинг активен» больше не показываем: он висел поверх карточек
 }
 
 // ============================================================
