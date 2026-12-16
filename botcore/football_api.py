@@ -79,6 +79,12 @@ def set_bot_paused(flag):
 # ============================================================
 # FOOTBALL API
 # ============================================================
+_PARTIAL_MARKET_WORDS = ('half', 'тайм', 'corner', 'углов', 'card', 'карточ',
+                         'home team', 'away team', 'team total', 'индивид', 'asian', 'азиат',
+                         'total - home', 'total - away', 'results/', 'handicap', 'фора',
+                         'odd/even', 'exact')
+
+
 class FootballAPI:
     def __init__(self, api_key=None, base_url=None):
         self.api_key = api_key or Config.FOOTBALL_API_KEY
@@ -620,6 +626,7 @@ class FootballAPI:
             return 0.0
 
     def _extract_best_odds(self, odds_data):
+        """Лучшие коэффициенты по рынкам + коэффициенты каждого букмекера (all_bookmakers)."""
         result = {'best_odds': 0, 'bookmaker': '—', 'home_odds': 0,
                   'draw_odds': 0, 'away_odds': 0, 'under_odds': 0, 'over_odds': 0,
                   'btts_yes': 0, 'btts_no': 0, 'x2_odds': 0, '1x_odds': 0,
@@ -633,7 +640,8 @@ class FootballAPI:
 
         for bm in odds_data:
             bm_name = bm.get('bookmaker', {}).get('name', '—') if 'bookmaker' in bm else bm.get('name', '—')
-            bm_data = {'home': 0, 'draw': 0, 'away': 0, '1x': 0, 'x2': 0}
+            bm_data = {'home': 0, 'draw': 0, 'away': 0, '1x': 0, 'x2': 0,
+                       'over25': 0, 'under25': 0, 'btts_yes': 0, 'btts_no': 0}
 
             bets_list = bm.get('bets', [])
             for bet in bets_list:
@@ -641,8 +649,10 @@ class FootballAPI:
                 values = bet.get('values', [])
                 if not values:
                     continue
+                # рынки на тайм, угловые, карточки и индивидуальные тоталы не смешиваем с основными
+                partial = any(w in bn for w in _PARTIAL_MARKET_WORDS)
 
-                if 'match' in bn or 'побед' in bn or '1x2' in bn or 'winner' in bn:
+                if not partial and ('match' in bn or 'побед' in bn or '1x2' in bn or 'winner' in bn):
                     for v in values:
                         vn = str(v.get('value', '')).lower()
                         odd = _to_float(v.get('odd', 0))
@@ -660,7 +670,7 @@ class FootballAPI:
                             result['best_odds'] = odd
                             result['bookmaker'] = bm_name
 
-                if 'double chance' in bn or 'двойной шанс' in bn:
+                if not partial and ('double chance' in bn or 'двойной шанс' in bn):
                     for v in values:
                         vn = str(v.get('value', '')).lower()
                         odd = _to_float(v.get('odd', 0))
@@ -672,25 +682,31 @@ class FootballAPI:
                             result['x2_odds'] = max(result['x2_odds'], odd)
                             bm_data['x2'] = max(bm_data['x2'], odd)
 
-                if 'total' in bn or 'over/under' in bn or 'тотал' in bn:
+                if not partial and ('total' in bn or 'over/under' in bn or 'тотал' in bn):
                     for v in values:
                         vn = str(v.get('value', '')).lower()
                         odd = _to_float(v.get('odd', 0))
-                        if odd <= 0: continue
+                        # только линия 2.5: раньше сюда попадали ТБ 1.5/3.5 и т.д.,
+                        # и «лучший» коэффициент был с другой линии
+                        if odd <= 0 or '2.5' not in vn: continue
                         if 'under' in vn or 'меньше' in vn:
                             result['under_odds'] = max(result['under_odds'], odd)
+                            bm_data['under25'] = max(bm_data['under25'], odd)
                         elif 'over' in vn or 'больше' in vn:
                             result['over_odds'] = max(result['over_odds'], odd)
+                            bm_data['over25'] = max(bm_data['over25'], odd)
 
-                if 'both teams' in bn or 'btts' in bn or 'обе забьют' in bn:
+                if not partial and ('both teams' in bn or 'btts' in bn or 'обе забьют' in bn):
                     for v in values:
                         vn = str(v.get('value', '')).lower()
                         odd = _to_float(v.get('odd', 0))
                         if odd <= 0: continue
                         if vn == 'yes' or 'да' in vn:
                             result['btts_yes'] = max(result['btts_yes'], odd)
+                            bm_data['btts_yes'] = max(bm_data['btts_yes'], odd)
                         elif vn == 'no' or 'нет' in vn:
                             result['btts_no'] = max(result['btts_no'], odd)
+                            bm_data['btts_no'] = max(bm_data['btts_no'], odd)
 
             if any(bm_data.get(k, 0) > 0 for k in bm_data):
                 result['all_bookmakers'][bm_name] = bm_data
