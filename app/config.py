@@ -79,13 +79,6 @@ class Config:
     # === PREDICTION ENGINE ===
     # ============================================================
     PREDICTION_ENGINE = os.getenv("PREDICTION_ENGINE", "heuristic")
-
-    # Вероятность исхода — из рынка (Pinnacle без маржи или консенсус букмекеров),
-    # ставка — только при перевесе лучшего коэффициента над справедливым.
-    # Обоснование и цифры: tools/backtest/README.md. false = старый расчёт.
-    MARKET_ANCHOR_ENABLED = os.getenv("MARKET_ANCHOR_ENABLED", "true").lower() in ("1", "true", "yes")
-    MARKET_MIN_EDGE = float(os.getenv("MARKET_MIN_EDGE", "2"))    # %, минимальный перевес
-    MARKET_MAX_EDGE = float(os.getenv("MARKET_MAX_EDGE", "15"))   # %, выше — вероятно ошибка в линии
     MIN_ODDS = 1.40
     MAX_ODDS = 8.00
 

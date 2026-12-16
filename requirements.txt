@@ -11,4 +11,3 @@ numpy
 scikit-learn
 numpy
 scikit-learn
-scipy

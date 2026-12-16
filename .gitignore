@@ -26,7 +26,3 @@ logs/
 .idea/
 *.swp
 .DS_Store
-
-# === Секреты ===
-.env
-*.env
