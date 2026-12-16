@@ -58,11 +58,25 @@ class Config:
     # ============================================================
     # === LLM ===
     # ============================================================
-    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "deepseek")
+    # LLM_PROVIDER: "deepseek" (по умолчанию) или "anthropic" (Claude).
+    # LLM пишет только тексты (пояснения, рекомендации); вероятности и выбор
+    # ставок считает рынок + модель, LLM на них не влияет.
+    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "deepseek").strip().lower()
+    if LLM_PROVIDER in ("claude", "anthropic"):
+        LLM_PROVIDER = "anthropic"
     LLM_API_KEY = os.getenv("LLM_API_KEY", "")
     DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", LLM_API_KEY or "")
-    LLM_MODEL = os.getenv("LLM_MODEL", "deepseek-chat")
-    LLM_ENABLED = bool(DEEPSEEK_API_KEY or LLM_API_KEY)
+    ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", LLM_API_KEY or "")
+    ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5"
+    LLM_MODEL = os.getenv("LLM_MODEL", "").strip()
+    if LLM_PROVIDER == "anthropic":
+        # Старое значение deepseek-chat в Render не должно уходить в Anthropic API
+        if not LLM_MODEL.startswith("claude-"):
+            LLM_MODEL = ANTHROPIC_DEFAULT_MODEL
+        LLM_ENABLED = bool(ANTHROPIC_API_KEY)
+    else:
+        LLM_MODEL = LLM_MODEL or "deepseek-chat"
+        LLM_ENABLED = bool(DEEPSEEK_API_KEY or LLM_API_KEY)
 
     # ============================================================
     # === ИНФРАСТРУКТУРА ===
