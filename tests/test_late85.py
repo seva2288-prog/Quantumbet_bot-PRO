@@ -7,8 +7,14 @@ import pytest
 from botcore import late85 as l85
 
 
+ALERTS = []
+
+
 @pytest.fixture(autouse=True)
-def tmp_file(tmp_path):
+def tmp_file(tmp_path, monkeypatch):
+    from botcore import app_tools
+    ALERTS.clear()
+    monkeypatch.setattr(app_tools, 'notify_admin_plain', lambda text, post=None: ALERTS.append(text) or True)
     l85.set_path(str(tmp_path / 'late85.json'))
     yield
     l85.set_path(None)
@@ -71,6 +77,7 @@ def test_full_cycle_and_report():
     data = l85._load()
     assert data['1']['signal'] is True and data['1']['at85']['line'] == '1.5' and data['1']['at85']['over'] == 2.6
     assert data['2']['signal'] is False and data['3']['fav_state'] == 'leads'
+    assert len(ALERTS) == 1 and 'СИГНАЛ' in ALERTS[0]          # одно уведомление, кэф 2.6 ≥ 2.4
     rep = l85.build_report(30, now=datetime(2026, 12, 21))
     assert rep['signal'] == {'n': 1, 'hits': 1, 'hit_rate': 1.0, 'priced': 1, 'avg_odds': 2.6, 'roi': 1.6}
     assert rep['no_fav']['hits'] == 0 and rep['fav_leads']['hits'] == 1 and rep['all']['n'] == 3

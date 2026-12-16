@@ -423,5 +423,11 @@ def send_weekly_report():
         settle_results()
     except Exception as e:
         logger.error(f"clv settle before report: {e}")
-    send_telegram(build_report(7))
+    text = build_report(7)
+    try:
+        from botcore import app_tools
+        app_tools.add_review(text, kind='report', title='CLV за неделю')
+    except Exception:
+        pass
+    send_telegram(text)
     return True

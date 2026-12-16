@@ -156,7 +156,14 @@ def late85_job(request=None, parse_live=None, pre_fetch=None, now=None):
                            'ou': odds.get('ou') or {}, '1x2': odds.get('1x2') or {}}
             rec['fav'], rec['fav_state'] = side, state
             rec['signal'] = bool(side) and state != 'leads'
+            rec['at85_at'] = now.isoformat(timespec='minutes')
             changed, snaps = True, snaps + 1
+            if rec['signal'] and getattr(Config, 'LATE85_ALERTS_ENABLED', True):
+                try:
+                    from botcore import app_tools
+                    app_tools.notify_admin_plain(app_tools.late85_signal_text(rec))
+                except Exception as e:
+                    logger.warning(f"late85 alert: {e}")
             logger.info(f"⏱ late85: {rec['home']}–{rec['away']} {score} {el}' ТБ{line} @ {rec['at85']['over']}"
                         f"{' СИГНАЛ' if rec['signal'] else ''}")
         if short in _FINISHED and rec.get('at85') and rec.get('ft') is None:
@@ -241,7 +248,13 @@ def format_report(rep):
 
 def send_weekly_report():
     from botcore import ops_digest
-    ok, err = ops_digest.send_admin_message(format_report(build_report(30)))
+    text = format_report(build_report(30))
+    try:
+        from botcore import app_tools
+        app_tools.add_review(text, kind='report', title="Поздний гол 85'+")
+    except Exception:
+        pass
+    ok, err = ops_digest.send_admin_message(text)
     if not ok:
         logger.warning(f"late85 report: {err}")
     return ok

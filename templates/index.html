@@ -32,6 +32,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/own-theme.css') }}?v=20">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=22">
 </head>
 <body class="own-ui on-dashboard">
 
@@ -1359,6 +1360,99 @@
     </div>
 
     <!-- ============================================================
+         PAGE: TOOLS (проверка кэфа, банкролл, сигнал 85')
+         ============================================================ -->
+    <div id="page-tools" class="page">
+        <div class="card">
+            <div class="card-header"><h2>🧮 Проверка кэфа</h2></div>
+            <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:10px;">
+                Выберите матч и исход, введите кэф своей конторы. Бот сравнит его с честной ценой
+                (Pinnacle без маржи) и посчитает ставку по Келли от вашего банка.
+            </div>
+            <select id="ocFixture" class="tools-input" style="width:100%;margin-bottom:8px;">
+                <option value="">Загрузка матчей…</option>
+            </select>
+            <div id="ocSelections" class="tools-chips" style="margin-bottom:8px;"></div>
+            <div style="display:flex;gap:8px;">
+                <input id="ocOdds" class="tools-input" type="text" inputmode="decimal" placeholder="Кэф, например 2.15" style="flex:1;">
+                <button class="btn btn-primary" onclick="runOddsCheck()" style="padding:8px 14px;">Проверить</button>
+            </div>
+            <div id="ocResult" style="margin-top:10px;"></div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h2>💰 Банкролл</h2></div>
+            <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:10px;">
+                Ставка = банк × доля Келли × перевес / (кэф − 1), но не больше потолка от банка.
+                Четверть Келли (0.25) — разумный старт: меньше просадки при ошибках в оценке.
+            </div>
+            <div class="tools-grid">
+                <label>Банк<input id="brBank" class="tools-input" type="number" step="10" min="1"></label>
+                <label>Доля Келли<input id="brFraction" class="tools-input" type="number" step="0.05" min="0.05" max="1"></label>
+                <label>Потолок, % банка<input id="brMax" class="tools-input" type="number" step="0.5" min="0.5" max="25"></label>
+                <label>Мин. перевес, %<input id="brEdge" class="tools-input" type="number" step="0.5" min="0" max="20"></label>
+            </div>
+            <button class="btn btn-primary" onclick="saveBankroll()" style="width:100%;margin-top:10px;padding:8px;">💾 Сохранить</button>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>⏱ Сигнал 85'</h2>
+                <button class="btn btn-outline" onclick="loadLate85Signals()" style="padding:4px 10px;font-size:10px;">🔄</button>
+            </div>
+            <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:10px;">
+                Фаворит (≥65% до матча) не ведёт к 85-й минуте. По бэктесту гол после 85' в 42–50%,
+                честный кэф 2.0–2.4. Сигнал с кэфом ТБ выше порога помечен 🔥. Пока бумажный трекинг.
+                Уведомление приходит в Telegram; в открытом приложении — ещё и на экран.
+            </div>
+            <button class="btn btn-outline" id="l85NotifyBtn" onclick="enableLate85Notifications()" style="width:100%;padding:8px;margin-bottom:10px;">🔔 Уведомления в приложении</button>
+            <div id="late85List"><div class="skeleton" style="height:60px;"></div></div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+         PAGE: CLV (панель по неделям и стратегиям)
+         ============================================================ -->
+    <div id="page-clv" class="page">
+        <div class="card">
+            <div class="card-header">
+                <h2>📈 CLV по неделям</h2>
+                <select id="clvWeeks" class="tools-input" onchange="loadClvPanel()" style="padding:4px 8px;font-size:11px;">
+                    <option value="8">8 нед.</option><option value="12" selected>12 нед.</option><option value="26">26 нед.</option>
+                </select>
+            </div>
+            <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:10px;">
+                CLV — насколько кэф ставки лучше закрывающей линии Pinnacle. Стабильно выше 0 = у бота есть перевес,
+                даже если на коротком отрезке ставки проигрывают.
+            </div>
+            <div id="clvTotals" class="tools-stats"></div>
+            <div class="chart-container" style="height:220px;margin-top:10px;"><canvas id="clvWeeklyChart"></canvas></div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h2>🎯 По стратегиям</h2></div>
+            <div id="clvStrategyTable" style="overflow-x:auto;"></div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+         PAGE: REVIEWS (разборы Claude и отчёты)
+         ============================================================ -->
+    <div id="page-reviews" class="page">
+        <div class="card">
+            <div class="card-header">
+                <h2>🤖 Разборы</h2>
+                <select id="reviewsKind" class="tools-input" onchange="loadReviews()" style="padding:4px 8px;font-size:11px;">
+                    <option value="">Все</option><option value="claude">Разборы Claude</option><option value="report">Отчёты</option>
+                </select>
+            </div>
+            <div style="font-size:11px;color:var(--text-tertiary);">
+                Разборы ставок от Claude и еженедельные отчёты бота (CLV, поздний гол). Те же тексты приходят в Telegram.
+            </div>
+        </div>
+        <div id="reviewsList"><div class="skeleton" style="height:80px;"></div></div>
+    </div>
+
+    <!-- ============================================================
          PAGE: SETTINGS
          ============================================================ -->
     <div id="page-settings" class="page">
@@ -1637,6 +1731,30 @@
     <div class="bottom-sheet">
         <div class="bottom-sheet-handle"></div>
         <div class="bottom-sheet-title">Меню</div>
+
+        <button class="sheet-item" onclick="openFromMore('tools')">
+            <span class="sheet-icon">🧮</span>
+            <div>
+                <div class="sheet-label">Проверка кэфа и банкролл</div>
+                <div class="sheet-desc">Стоит ли ставить по кэфу вашей конторы, Келли, сигнал 85'</div>
+            </div>
+        </button>
+
+        <button class="sheet-item" onclick="openFromMore('clv')">
+            <span class="sheet-icon">📈</span>
+            <div>
+                <div class="sheet-label">Панель CLV</div>
+                <div class="sheet-desc">Перевес над закрытием по неделям и стратегиям</div>
+            </div>
+        </button>
+
+        <button class="sheet-item" onclick="openFromMore('reviews')">
+            <span class="sheet-icon">🤖</span>
+            <div>
+                <div class="sheet-label">Разборы Claude</div>
+                <div class="sheet-desc">Разборы ставок и еженедельные отчёты</div>
+            </div>
+        </button>
 
         <button class="sheet-item" onclick="openFromMore('snapshots')">
             <span class="sheet-icon">📸</span>
@@ -2005,19 +2123,20 @@
 <!-- ============================================================ -->
 <!-- ЧАСТЬ 3/3 — JAVASCRIPT (v23.0 — все 13 фиксов)                -->
 <!-- ============================================================ -->
-<script src="{{ url_for('static', filename='js/01-core.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/05-cards.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/09-x2.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/10-autobets-simulator.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/11-lab.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/12-settings-pwa.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/13-anomalies-init.js') }}?v=21"></script>
-<script src="{{ url_for('static', filename='js/14-today-calendar.js') }}?v=21"></script>
+<script src="{{ url_for('static', filename='js/01-core.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/05-cards.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/09-x2.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/10-autobets-simulator.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/11-lab.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/12-settings-pwa.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/13-anomalies-init.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/14-today-calendar.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=22"></script>
 </body>
 </html>   

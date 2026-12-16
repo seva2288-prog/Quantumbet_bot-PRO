@@ -60,6 +60,7 @@ from botcore.routes_x2 import *  # noqa: F401,F403
 from botcore.routes_calib import *  # noqa: F401,F403
 from botcore.routes_data import *  # noqa: F401,F403
 from botcore.routes_lab import *  # noqa: F401,F403
+from botcore.routes_app import *  # noqa: F401,F403
 from botcore.ops import *  # noqa: F401,F403
 from botcore.ht_stats import *  # noqa: F401,F403
 from botcore.ht_strategy import *  # noqa: F401,F403
