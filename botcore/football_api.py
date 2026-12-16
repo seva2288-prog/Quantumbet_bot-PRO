@@ -82,7 +82,10 @@ def set_bot_paused(flag):
 _PARTIAL_MARKET_WORDS = ('half', 'тайм', 'corner', 'углов', 'card', 'карточ',
                          'home team', 'away team', 'team total', 'индивид', 'asian', 'азиат',
                          'total - home', 'total - away', 'results/', 'handicap', 'фора',
-                         'odd/even', 'exact')
+                         'odd/even', 'exact', 'minute', 'минут', 'result/', 'qualify')
+
+# id основных рынков API-Football (/odds/bets) -> каноническое название
+_MAIN_BET_IDS = {1: 'match winner', 12: 'double chance', 5: 'goals over/under', 8: 'both teams score'}
 
 
 class FootballAPI:
@@ -555,38 +558,6 @@ class FootballAPI:
         return result
 
     @timing_decorator()
-    def get_predictions_batch_for_league(self, league_id, date):
-        cache_key = f"pred_batch_{league_id}_{date}"
-        cached = self.cache.get(cache_key, data_type='predictions')
-        if cached is not None:
-            return cached
-        try:
-            data = self._make_request('/predictions', {
-                'league': league_id,
-                'season': Config.USE_SEASON,
-                'date': date,
-            })
-            if not data or 'response' not in data:
-                return {}
-            result = {}
-            for item in data['response']:
-                fid = item.get('fixture', {}).get('id')
-                if not fid:
-                    continue
-                pred = item.get('predictions', {})
-                percent = pred.get('percent', {})
-                result[fid] = {
-                    'home_win': self._parse_percent(percent.get('home', '0%')),
-                    'draw': self._parse_percent(percent.get('draw', '0%')),
-                    'away_win': self._parse_percent(percent.get('away', '0%')),
-                }
-            self.cache.set(cache_key, result)
-            return result
-        except Exception as e:
-            logger.error(f"Ошибка batch-прогнозов {league_id}: {e}")
-            return {}
-
-    @timing_decorator()
     def get_predictions(self, fixture_id):
         cache_key = f"pred_{fixture_id}"
         cached = self.cache.get(cache_key, data_type='predictions')
@@ -638,6 +609,19 @@ class FootballAPI:
                 values = bet.get('values', [])
                 if not values:
                     continue
+                # API-Football даёт id рынка: 1 — исход матча, 12 — двойной шанс,
+                # 5 — тотал голов, 8 — обе забьют. По id выбираем только эти рынки:
+                # по названию раньше подмешивались «1x2 - 10 minutes» и т.п., и кэф П1
+                # у букмекера оказывался вдвое выше настоящего.
+                bid = bet.get('id')
+                if bid not in (None, ''):
+                    try:
+                        bid = int(bid)
+                    except (TypeError, ValueError):
+                        bid = None
+                    if bid not in _MAIN_BET_IDS:
+                        continue
+                    bn = _MAIN_BET_IDS[bid]
                 # рынки на тайм, угловые, карточки и индивидуальные тоталы не смешиваем с основными
                 partial = any(w in bn for w in _PARTIAL_MARKET_WORDS)
 

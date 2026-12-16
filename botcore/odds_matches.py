@@ -375,10 +375,8 @@ def get_matches_with_factors():
                     batch_odds = football_api.get_odds_batch_for_league(league_id, today)
                 except Exception as e:
                     logger.debug(f"batch odds {league_id}: {e}")
-                try:
-                    batch_preds = football_api.get_predictions_batch_for_league(league_id, today)
-                except Exception as e:
-                    logger.debug(f"batch preds {league_id}: {e}")
+                # Прогнозы API-Football пакетом по лиге не отдаёт (/predictions принимает
+                # только fixture) — стратегии берут их по матчу через get_predictions().
 
             if matches:
                 new_matches = 0
