@@ -1,7 +1,8 @@
 // ============================================================
 // ИНСТРУМЕНТЫ: проверка кэфа, банкролл (Келли), сигнал 85', панель CLV, разборы
 // ============================================================
-const OC_SELECTIONS = ['П1', 'X', 'П2', '1X', 'X2', 'ТБ 2.5', 'ТМ 2.5', 'ОБЗ', 'ОБЗ нет'];
+const OC_SELECTIONS = ['П1', 'X', 'П2', '1X', 'X2', '12', 'ТБ 1.5', 'ТМ 1.5', 'ТБ 2.5', 'ТМ 2.5',
+                       'ТБ 3.5', 'ТМ 3.5', 'ОБЗ', 'ОБЗ нет'];
 let ocSelection = 'П1';
 let bankroll = null;            // {bank, kelly_fraction, max_pct, min_edge}
 let clvWeeklyChart = null;
@@ -100,6 +101,51 @@ async function loadOcFixtures() {
         `<option value="${f.fixture_id}">${escapeHtml(f.time)} · ${escapeHtml(f.home)} – ${escapeHtml(f.away)} (${escapeHtml(f.league)})</option>`
     ).join('');
     if (prev) sel.value = prev;
+}
+
+// «Вероятные исходы» матча: самые проходимые исходы, ✅ — вероятно и кэф выше честного
+function probableRowsHtml(rows, clickable) {
+    return (rows || []).map(r => {
+        const isBet = r.verdict === 'bet';
+        const col = isBet ? 'var(--emerald-400)' : r.verdict === 'suspicious' ? 'var(--gold-400, #fbbf24)' : 'var(--text-secondary)';
+        const price = r.odds ? `${Number(r.odds).toFixed(2)}${r.bookmaker ? ' · ' + escapeHtml(r.bookmaker) : ''}` : 'нет кэфа';
+        const edge = r.edge != null ? ` (${fmtSigned(r.edge)})` : '';
+        const click = clickable ? ` onclick="pickProbable('${escapeHtml(r.label)}', ${r.odds || 0})" style="cursor:pointer;"` : '';
+        return `<div class="prob-row ${isBet ? 'bet' : ''}"${click} title="${escapeHtml(r.verdict_text || '')}">
+            <span class="prob-icon">${isBet ? '✅' : r.verdict === 'suspicious' ? '⚠️' : '▫️'}</span>
+            <span class="prob-label">${escapeHtml(r.label)}</span>
+            <span class="prob-pct" style="color:${col};">${Number(r.prob).toFixed(0)}%</span>
+            <span class="prob-price">честный ${Number(r.fair_odds).toFixed(2)} · ${price}<span style="color:${signColor(r.edge)};">${edge}</span>${r.derived ? ' · расчёт' : ''}</span>
+        </div>`;
+    }).join('');
+}
+
+async function loadProbable() {
+    const fid = document.getElementById('ocFixture').value;
+    const box = document.getElementById('ocProbable');
+    if (!box) return;
+    if (!fid) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="skeleton" style="height:90px;"></div>';
+    const d = await apiJson('/api/probable?fixture_id=' + encodeURIComponent(fid));
+    if (d.status !== 'ok') {
+        box.innerHTML = `<div style="font-size:12px;color:var(--text-tertiary);">⚠️ ${escapeHtml(d.error || 'Нет данных')}</div>`;
+        return;
+    }
+    const verdict = d.best
+        ? `<div class="head" style="color:var(--emerald-400);">🎯 Ставка: ${escapeHtml(d.best.label)} @ ${Number(d.best.odds).toFixed(2)} (${escapeHtml(d.best.bookmaker || '—')})</div>`
+        : `<div class="head" style="color:var(--text-secondary);">Ставки нет: у вероятных исходов кэф не выше честного</div>`;
+    box.innerHTML = `<div class="tools-verdict ${d.best ? 'bet' : ''}">
+        <div style="font-size:12px;font-weight:800;margin-bottom:6px;">🎲 Вероятные исходы</div>
+        ${probableRowsHtml(d.outcomes, true)}
+        <div style="margin-top:6px;">${verdict}</div>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">✅ — вероятность от ${Number(d.min_prob).toFixed(0)}% и кэф выше честного на 2%+. На истории только такие ставки были в плюсе.</div>
+    </div>`;
+}
+
+function pickProbable(label, odds) {
+    if (OC_SELECTIONS.includes(label)) pickOcSelection(label);
+    const inp = document.getElementById('ocOdds');
+    if (inp && odds > 1) inp.value = Number(odds).toFixed(2);
 }
 
 async function runOddsCheck() {

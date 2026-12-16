@@ -46,9 +46,25 @@ SELECTIONS = {
     'ОБЗ нет': ('btts', ('btts_no',), 'btts_no'),
 }
 
+# Дополнительные исходы для блока «Вероятные исходы» (botcore/probable.py).
+# В SELECTIONS их не добавляем: там список, по которому ищут перевес старые стратегии.
+EXTRA_MARKETS = {
+    'ou15': ('over15', 'under15'),
+    'ou35': ('over35', 'under35'),
+}
+EXTRA_SELECTIONS = {
+    '12': ('1x2', ('home', 'away'), '12'),
+    'ТБ 1.5': ('ou15', ('over15',), 'over15'),
+    'ТМ 1.5': ('ou15', ('under15',), 'under15'),
+    'ТБ 3.5': ('ou35', ('over35',), 'over35'),
+    'ТМ 3.5': ('ou35', ('under35',), 'under35'),
+}
+ALL_SELECTIONS = {**SELECTIONS, **EXTRA_SELECTIONS}
+
 # совместимость с полем 'type' стратегий бота
 BET_TYPE = {'П1': 'П1', 'X': 'draw', 'П2': 'П2', '1X': '1X', 'X2': 'X2',
-            'ТБ 2.5': 'over', 'ТМ 2.5': 'under', 'ОБЗ': 'btts', 'ОБЗ нет': 'btts_no'}
+            'ТБ 2.5': 'over', 'ТМ 2.5': 'under', 'ОБЗ': 'btts', 'ОБЗ нет': 'btts_no',
+            '12': '12', 'ТБ 1.5': 'over15', 'ТМ 1.5': 'under15', 'ТБ 3.5': 'over35', 'ТМ 3.5': 'under35'}
 
 
 def devig(odds, method='power'):
@@ -78,14 +94,15 @@ def _is_sharp(name):
     return any(s in n for s in SHARP_BOOKMAKERS)
 
 
-def fair_probabilities(odds_data, min_bookmakers=MIN_BOOKMAKERS):
+def fair_probabilities(odds_data, min_bookmakers=MIN_BOOKMAKERS, markets=None):
     """
+    markets — словарь рынков (по умолчанию MARKETS; для доп. линий — {**MARKETS, **EXTRA_MARKETS}).
     -> {market: {'probs': {outcome: p}, 'source': 'Pinnacle' | 'consensus(N)'}}
     Рынки без надёжной оценки не попадают в ответ.
     """
     books = (odds_data or {}).get('all_bookmakers') or {}
     out = {}
-    for market, outcomes in MARKETS.items():
+    for market, outcomes in (markets or MARKETS).items():
         sharp = None
         per_book = []
         for name, bm in books.items():

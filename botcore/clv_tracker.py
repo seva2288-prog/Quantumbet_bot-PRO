@@ -121,7 +121,9 @@ def normalize_selection(bet_type='', label=''):
               '1x': '1X', 'x2': 'X2',
               'over': 'ТБ 2.5', 'тб 2.5': 'ТБ 2.5', 'тб2.5': 'ТБ 2.5',
               'under': 'ТМ 2.5', 'тм 2.5': 'ТМ 2.5', 'тм2.5': 'ТМ 2.5',
-              'btts': 'ОБЗ', 'обз': 'ОБЗ', 'btts_no': 'ОБЗ нет', 'обз нет': 'ОБЗ нет'}
+              'btts': 'ОБЗ', 'обз': 'ОБЗ', 'btts_no': 'ОБЗ нет', 'обз нет': 'ОБЗ нет',
+              '12': '12', 'over15': 'ТБ 1.5', 'тб 1.5': 'ТБ 1.5', 'under15': 'ТМ 1.5', 'тм 1.5': 'ТМ 1.5',
+              'over35': 'ТБ 3.5', 'тб 3.5': 'ТБ 3.5', 'under35': 'ТМ 3.5', 'тм 3.5': 'ТМ 3.5'}
     if t in direct:
         return direct[t]
     head = lb.split(' (')[0].split(' 📉')[0].split(' 📈')[0].strip()
@@ -149,6 +151,8 @@ def outcome(selection, hg, ag):
         '1X': hg >= ag, 'X2': ag >= hg,
         'ТБ 2.5': total > 2.5, 'ТМ 2.5': total < 2.5,
         'ОБЗ': hg > 0 and ag > 0, 'ОБЗ нет': not (hg > 0 and ag > 0),
+        '12': hg != ag, 'ТБ 1.5': total > 1.5, 'ТМ 1.5': total < 1.5,
+        'ТБ 3.5': total > 3.5, 'ТМ 3.5': total < 3.5,
     }.get(selection)
     if won is None:
         return None
@@ -224,11 +228,12 @@ def fetch_fixture_odds(fixture_id):
 
 def closing_from_odds(odds_data, selection):
     """-> (p_fair, source, sharp_price) или None."""
-    spec = market.SELECTIONS.get(selection)
+    spec = market.ALL_SELECTIONS.get(selection)
     if not spec:
         return None
     mkt, parts, price_key = spec
-    fair = market.fair_probabilities(odds_data).get(mkt)
+    fair = market.fair_probabilities(
+        odds_data, markets={**market.MARKETS, **market.EXTRA_MARKETS}).get(mkt)
     if not fair:
         return None
     p = sum(fair['probs'][k] for k in parts)

@@ -600,8 +600,9 @@ class FootballAPI:
 
         for bm in odds_data:
             bm_name = bm.get('bookmaker', {}).get('name', '—') if 'bookmaker' in bm else bm.get('name', '—')
-            bm_data = {'home': 0, 'draw': 0, 'away': 0, '1x': 0, 'x2': 0,
-                       'over25': 0, 'under25': 0, 'btts_yes': 0, 'btts_no': 0}
+            bm_data = {'home': 0, 'draw': 0, 'away': 0, '1x': 0, 'x2': 0, '12': 0,
+                       'over25': 0, 'under25': 0, 'btts_yes': 0, 'btts_no': 0,
+                       'over15': 0, 'under15': 0, 'over35': 0, 'under35': 0}
 
             bets_list = bm.get('bets', [])
             for bet in bets_list:
@@ -654,14 +655,24 @@ class FootballAPI:
                         elif 'draw/away' in vn or vn == 'x2':
                             result['x2_odds'] = max(result['x2_odds'], odd)
                             bm_data['x2'] = max(bm_data['x2'], odd)
+                        elif 'home/away' in vn or vn == '12':
+                            bm_data['12'] = max(bm_data['12'], odd)
 
                 if not partial and ('total' in bn or 'over/under' in bn or 'тотал' in bn):
                     for v in values:
                         vn = str(v.get('value', '')).lower()
                         odd = _to_float(v.get('odd', 0))
-                        # только линия 2.5: раньше сюда попадали ТБ 1.5/3.5 и т.д.,
-                        # и «лучший» коэффициент был с другой линии
-                        if odd <= 0 or '2.5' not in vn: continue
+                        if odd <= 0: continue
+                        # линии 1.5 и 3.5 — только в all_bookmakers (блок «Вероятные исходы»);
+                        # best-поля over_odds/under_odds остаются строго по линии 2.5
+                        side = 'under' if ('under' in vn or 'меньше' in vn) else (
+                            'over' if ('over' in vn or 'больше' in vn) else None)
+                        line = vn.split()[-1] if vn.split() else None
+                        if side and line in ('1.5', '3.5'):
+                            k = side + line.replace('.', '')
+                            bm_data[k] = max(bm_data[k], odd)
+                            continue
+                        if '2.5' not in vn: continue
                         if 'under' in vn or 'меньше' in vn:
                             result['under_odds'] = max(result['under_odds'], odd)
                             bm_data['under25'] = max(bm_data['under25'], odd)

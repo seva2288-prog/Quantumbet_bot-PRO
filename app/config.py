@@ -93,6 +93,13 @@ class Config:
     MARKET_MAX_PICKS = int(os.getenv("MARKET_MAX_PICKS", "10"))
     MARKET_MIN_EDGE = float(os.getenv("MARKET_MIN_EDGE", "2"))    # %, минимальный перевес
     MARKET_MAX_EDGE = float(os.getenv("MARKET_MAX_EDGE", "15"))   # %, выше — вероятно ошибка в линии
+    # «Вероятные исходы» (botcore/probable.py): по матчу самые вероятные исходы по линии Pinnacle;
+    # «ставка» — только при вероятности ≥ PROBABLE_MIN_PROB и кэфе выше честного на MARKET_MIN_EDGE+.
+    # Бэктест 35 тыс. матчей: p≥60% и перевес ≥2% — ROI +5.4%, CLV +2.3%; без фильтра цены −4%.
+    PROBABLE_BETS_ENABLED = os.getenv("PROBABLE_BETS_ENABLED", "true").lower() in ("1", "true", "yes")
+    PROBABLE_MIN_PROB = float(os.getenv("PROBABLE_MIN_PROB", "60"))   # %
+    PROBABLE_MAX_PICKS = int(os.getenv("PROBABLE_MAX_PICKS", "10"))
+    PROBABLE_TOP_N = int(os.getenv("PROBABLE_TOP_N", "5"))
     MIN_ODDS = 1.40
     MAX_ODDS = 8.00
 

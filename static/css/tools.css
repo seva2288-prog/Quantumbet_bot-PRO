@@ -133,3 +133,12 @@ body .bottom-nav .nav-item .nav-badge { top: 4px; right: calc(50% - 22px); }
 [data-theme="light"] #loadingScreen .loading-logo-sub { color: rgba(6, 78, 59, 0.75); }
 [data-theme="light"] #loadingScreen .loading-text { color: rgba(6, 78, 59, 0.6); }
 @media (prefers-reduced-motion: reduce) { #loadingScreen .loading-icon { animation: none; } }
+
+/* «Вероятные исходы» */
+.prob-row { display: grid; grid-template-columns: 18px 56px 40px 1fr; align-items: center; gap: 6px;
+            font-size: 12px; padding: 4px 2px; border-bottom: 1px solid var(--border-color); }
+.prob-row:last-child { border-bottom: none; }
+.prob-row.bet { font-weight: 700; }
+.prob-label { color: var(--text-primary); }
+.prob-pct { font-weight: 800; text-align: right; }
+.prob-price { font-size: 10px; color: var(--text-tertiary); }

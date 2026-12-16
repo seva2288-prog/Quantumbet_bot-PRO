@@ -133,8 +133,8 @@ def _verdict(edge_pct, min_edge):
 
 def odds_check(fixture_id, selection, odds, fetch=None, settings=None):
     """-> dict с честной вероятностью/кэфом, перевесом и ставкой по Келли, или {'error': ...}."""
-    if selection not in market.SELECTIONS:
-        return {'error': f'неизвестный исход {selection}; есть: {", ".join(market.SELECTIONS)}'}
+    if selection not in market.ALL_SELECTIONS:
+        return {'error': f'неизвестный исход {selection}; есть: {", ".join(market.ALL_SELECTIONS)}'}
     try:
         odds = float(str(odds).replace(',', '.'))
     except (TypeError, ValueError):
@@ -144,8 +144,8 @@ def odds_check(fixture_id, selection, odds, fetch=None, settings=None):
     data = _fixture_odds(int(fixture_id), fetch)
     if not data:
         return {'error': 'у матча пока нет линии у букмекеров'}
-    mkt, parts, price_key = market.SELECTIONS[selection]
-    fair = market.fair_probabilities(data).get(mkt)
+    mkt, parts, price_key = market.ALL_SELECTIONS[selection]
+    fair = market.fair_probabilities(data, markets={**market.MARKETS, **market.EXTRA_MARKETS}).get(mkt)
     if not fair:
         return {'error': 'недостаточно букмекеров для честной цены на этот рынок'}
     p = sum(fair['probs'][k] for k in parts)
@@ -164,6 +164,24 @@ def odds_check(fixture_id, selection, odds, fetch=None, settings=None):
         'best_odds': best_odds or None, 'best_bookmaker': best_bm,
         'stake': stake, 'bank': s['bank'], 'kelly_fraction': s['kelly_fraction'],
     }
+
+
+def probable_for_fixture(fixture_id, fetch=None):
+    """Блок «Вероятные исходы» для матча (та же логика, что у стратегии probable)."""
+    from app.config import Config
+    from botcore import probable
+    data = _fixture_odds(int(fixture_id), fetch)
+    if not data:
+        return {'error': 'у матча пока нет линии у букмекеров'}
+    res = probable.probable_outcomes(
+        data, top_n=int(getattr(Config, 'PROBABLE_TOP_N', 5)),
+        min_prob=float(getattr(Config, 'PROBABLE_MIN_PROB', 60)) / 100,
+        min_edge=float(getattr(Config, 'MARKET_MIN_EDGE', 2.0)) / 100,
+        max_edge=float(getattr(Config, 'MARKET_MAX_EDGE', 15.0)) / 100)
+    if not res['outcomes']:
+        return {'error': 'недостаточно букмекеров для честной цены'}
+    return {'outcomes': res['outcomes'], 'best': res['best'],
+            'min_prob': float(getattr(Config, 'PROBABLE_MIN_PROB', 60))}
 
 
 def upcoming_fixtures(get_matches=None, now=None, league_ids=None):
@@ -212,7 +230,8 @@ def upcoming_fixtures(get_matches=None, now=None, league_ids=None):
 # CLV по неделям
 # ------------------------------------------------------------
 SOURCE_NAMES = {'line_movement': 'Line Movement', '70_percent': 'Топ (70%+)', 'value': 'Value',
-                'tm25_premium': 'ТМ 2.5', 'tm25_standard': 'ТМ 2.5', 'x2': 'X2'}
+                'tm25_premium': 'ТМ 2.5', 'tm25_standard': 'ТМ 2.5', 'x2': 'X2',
+                'probable': 'Вероятные исходы'}
 
 
 def _week(s):

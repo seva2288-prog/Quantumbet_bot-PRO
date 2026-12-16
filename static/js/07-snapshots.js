@@ -374,6 +374,7 @@ function renderSnapshotBetBlock(bet) {
         'tm25_premium':  '🔥 ТМ 2.5 PREMIUM',
         'tm25_standard': '⭐ ТМ 2.5',
         '70_percent':    '🎯 70%+',
+        'probable':      '🎲 Вероятный',
     };
     const srcLabel = srcMap[bet.source] || '🎯 70%+';
 
