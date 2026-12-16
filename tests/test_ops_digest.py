@@ -66,3 +66,42 @@ def test_build_digest_has_clv_and_logs(env):
     assert 'CLV-отчёт' in d['clv']['report_text']
     assert d['logs']['warnings'] >= 1
     json.dumps(d)                                             # сериализуется
+
+
+class _R:
+    def __init__(self, code=200, text='ok'):
+        self.status_code, self.text = code, text
+
+
+def test_split_message_respects_limit():
+    text = "\n\n".join(f"Блок {i} " + "x" * 900 for i in range(10))
+    parts = od.split_message(text, limit=4000)
+    assert len(parts) > 1 and all(len(p) <= 4000 for p in parts)
+    assert "".join(parts).replace("\n", "") == text.replace("\n", "")
+
+
+def test_send_admin_message_only_to_admin(monkeypatch):
+    from app.config import Config
+    monkeypatch.setattr(Config, 'TELEGRAM_TOKEN', 'T', raising=False)
+    monkeypatch.setattr(Config, 'ADMIN_CHAT_ID', '42', raising=False)
+    monkeypatch.setattr(Config, 'CHANNEL_ID', '-100', raising=False)
+    monkeypatch.setattr(od.time, 'sleep', lambda s: None)
+    sent = []
+    ok, err = od.send_admin_message("a" * 9000, post=lambda url, json, timeout: sent.append(json) or _R())
+    assert ok and err is None
+    assert len(sent) == 3 and {m['chat_id'] for m in sent} == {'42'}
+    assert sent[0]['text'].startswith(od.HEADER + ' (1/3)')
+
+
+def test_send_admin_message_html_falls_back_to_plain(monkeypatch):
+    from app.config import Config
+    monkeypatch.setattr(Config, 'TELEGRAM_TOKEN', 'T', raising=False)
+    monkeypatch.setattr(Config, 'ADMIN_CHAT_ID', '42', raising=False)
+    monkeypatch.setattr(od.time, 'sleep', lambda s: None)
+    sent = []
+
+    def post(url, json, timeout):
+        sent.append(json)
+        return _R(400, 'bad entity') if json.get('parse_mode') else _R()
+    ok, _ = od.send_admin_message("<b>broken", html=True, post=post)
+    assert ok and len(sent) == 2 and 'parse_mode' not in sent[1]
