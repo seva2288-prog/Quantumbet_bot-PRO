@@ -90,6 +90,11 @@ function renderBetCard(m, isActive = false) {
            </div>`
         : '';
 
+    const marketHtml = renderMarketInfo(best, m);
+    const marketBadge = best.market_anchored
+        ? `<span class="bet-badge" title="Вероятность из линии Pinnacle без маржи" style="background:rgba(56,189,248,0.15);color:#38bdf8;border:1px solid rgba(56,189,248,0.3);">🏦 Рынок</span>`
+        : '';
+
     const dmHtml = renderDayMovement(m.dm, m);
     const _key = itemKey(m);
     const _fav = isFav(m);
@@ -170,6 +175,7 @@ function renderBetCard(m, isActive = false) {
                 </div>
                 <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
                     ${lmBadge}
+                    ${marketBadge}
                     <span class="bet-badge ${betClass}">${escapeHtml(betLabel)}</span>
                     ${resultBadge}
                 </div>
@@ -190,10 +196,36 @@ function renderBetCard(m, isActive = false) {
                 ${scoreHtml}
             </div>
             ${lmMovementHtml}
+            ${marketHtml}
             ${dmHtml}
             ${noteHtml}
         </div>
     `;
+}
+
+// Рыночная ставка: откуда вероятность, честный кэф, где лучший кэф, CLV после закрытия линии
+function renderMarketInfo(best, m) {
+    const c = m.clv_close;
+    const parts = [];
+    if (best.market_anchored) {
+        const src = String(best.prob_source || '').startsWith('consensus') ? 'консенсус букмекеров' : (best.prob_source || 'Pinnacle');
+        parts.push(`🏦 ${escapeHtml(src)} без маржи${best.fair_odds ? ' • честный кэф ' + Number(best.fair_odds).toFixed(2) : ''}`);
+    }
+    if (best.market_anchored && best.bookmaker && best.bookmaker !== '—') {
+        parts.push(`лучший кэф у ${escapeHtml(best.bookmaker)}`);
+    }
+    let clvLine = '';
+    if (c && c.clv != null) {
+        const v = Number(c.clv);
+        const col = v >= 0 ? 'var(--emerald-400)' : 'var(--red-400)';
+        const close = c.close_odds ? ` • закрытие ${Number(c.close_odds).toFixed(2)}${c.close_source ? ' (' + escapeHtml(c.close_source) + ')' : ''}` : '';
+        clvLine = `<div style="color:${col};font-weight:700;">${v >= 0 ? '✅' : '⚠️'} CLV ${v > 0 ? '+' : ''}${v.toFixed(1)}%${close}${c.close_final ? '' : ' • предв.'}</div>`;
+    } else if (c && best.market_anchored) {
+        clvLine = `<div>⏳ CLV посчитаем перед стартом матча</div>`;
+    }
+    if (!parts.length && !clvLine) return '';
+    return `<div style="margin-top:6px;font-size:10px;color:var(--text-tertiary);line-height:1.5;">
+        ${parts.length ? '<div>' + parts.join(' • ') + '</div>' : ''}${clvLine}</div>`;
 }
 
 function dmClvHtml(d, m) {

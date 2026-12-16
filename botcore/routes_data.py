@@ -121,14 +121,29 @@ def api_history():
 @app.route('/api/matches', methods=['GET'])
 def api_matches():
     cache = storage.load_cache()
-    return jsonify(lm_filter(cache.get('top_matches', [])))
+    return jsonify(app_filter(cache.get('top_matches', [])))
+
+
+def _attach_clv(items):
+    """Добавляет к ставкам поле clv_close из CLV-трекера (кэф закрытия и CLV в %)."""
+    try:
+        from botcore import clv_tracker
+        by_fid = clv_tracker.clv_by_fixture([x.get('fixture_id') for x in items or []])
+        for x in items or []:
+            c = by_fid.get(x.get('fixture_id'))
+            if c:
+                x['clv_close'] = c
+    except Exception as e:
+        logger.error(f"attach_clv: {e}")
+    return items
 
 
 @app.route('/api/all_data', methods=['GET'])
 def all_data():
     try:
         bank = storage.load_bank()
-        history = lm_filter(storage.load_history())     # ★ только лиги Line Movement
+        history = app_filter(storage.load_history())    # ★ лиги LM + рыночных стратегий
+        _attach_clv(history)
         stats = _stats_from_history(history)
         cache = storage.load_cache()
         profit_data = get_profit_data(history)
@@ -139,7 +154,7 @@ def all_data():
                       'winrate': stats.get('winrate', 0),
                       'roi': stats.get('roi', 0), 'avg_stake': stats.get('avg_stake', 0)},
             'history': history, 'profit_data': profit_data,
-            'matches': lm_filter(cache.get('top_matches', []))
+            'matches': _attach_clv(app_filter(cache.get('top_matches', [])))
         })
     except Exception as e:
         return jsonify({'error': str(e)}), 500

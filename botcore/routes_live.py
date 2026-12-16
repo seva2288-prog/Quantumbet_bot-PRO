@@ -101,8 +101,8 @@ def api_live():
                 all_matches.append(_m)
                 _seen_fids.add(_fid)
 
-        # ★ только лиги Line Movement
-        all_matches = lm_filter(all_matches)
+        # ★ только лиги, где бот ставит (LM + рыночные стратегии)
+        all_matches = app_filter(all_matches)
 
         # ★ + все матчи этих лиг из дневного батча (чтобы вкладка не была пустой)
         live_data = {}
