@@ -251,6 +251,22 @@ class Config:
     #   144=Бельгия Pro League, 180=Шотландия Championship, 179=Шотландия Premiership
     LINE_MOVEMENT_LEAGUE_IDS = [39, 197, 88, 94, 144, 180, 179]
 
+    # ★ Лиги для рыночных стратегий (value, ТМ 2.5, top): ставка от линии Pinnacle без маржи,
+    #   поэтому берём лиги с ликвидной линией. Отбор — бэктест рыночного режима на
+    #   football-data.co.uk, сезоны 22/23–24/25: средний CLV против закрытия Pinnacle ≥ +2%.
+    #   Греция (CLV −0.2%), Португалия (+0.2%), Шотландия Premiership (+0.9%) не прошли —
+    #   в них остаётся только Line Movement. Еврокубки в архиве нет, добавлены за ликвидность линии.
+    #   Пустой список = рыночные стратегии по всем лигам из LEAGUES.
+    MARKET_LEAGUE_IDS = [
+        39, 40,          # Англия: АПЛ, Championship
+        140, 141,        # Испания: Ла Лига, Ла Лига 2
+        78, 79,          # Германия: Бундеслига, 2. Бундеслига
+        135, 136,        # Италия: Серия А, Серия B
+        61, 62,          # Франция: Лига 1, Лига 2
+        88, 144, 203,    # Нидерланды, Бельгия, Турция
+        2, 3, 848,       # Лига чемпионов, Лига Европы, Лига конференций
+    ]
+
     LINE_MOVEMENT_SNAPSHOT_INTERVAL_MIN = 30    # как часто снимать кэфы (мин)
     LINE_MOVEMENT_SNAPSHOT_DAYS_AHEAD = 1       # сегодня + N дней вперёд (МСК)
     LINE_MOVEMENT_SNAPSHOT_HEARTBEAT_MIN = 25   # писать снимок, даже если кэф не изменился
@@ -575,14 +591,18 @@ class Config:
     # ============================================================
     # ★ ЛИГИ (Резервный список, если USE_API_LEAGUES = False)
     # ============================================================
-    LEAGUES = list(LINE_MOVEMENT_LEAGUE_IDS)   # ★ те же лиги, что и у Line Movement
+    # ★ Поиск матчей: лиги Line Movement + лиги рыночных стратегий
+    LEAGUES = sorted(set(LINE_MOVEMENT_LEAGUE_IDS) | set(MARKET_LEAGUE_IDS))
 
-    CUP_LEAGUES = []   # ★ кубки не нужны для Line Movement (было [2, 3, 848])
+    # ★ Еврокубки: без фильтра по месту в таблице (в общем этапе ЛЧ 36 команд).
+    #   Line Movement их не берёт — у него свой список LINE_MOVEMENT_LEAGUE_IDS.
+    CUP_LEAGUES = sorted({2, 3, 848} & set(MARKET_LEAGUE_IDS))
 
     # ============================================================
     # ★ LEAGUE_NAMES (Резервный список)
     # ============================================================
     LEAGUE_NAMES = {
+        2: "UEFA Champions League", 3: "UEFA Europa League", 848: "UEFA Europa Conference League",
         39: "Premier League", 40: "Championship", 41: "League One", 42: "League Two", 45: "FA Cup", 48: "League Cup",
         140: "La Liga", 141: "La Liga 2", 143: "Copa del Rey",
         78: "Bundesliga", 79: "2. Bundesliga", 81: "DFB Pokal",

@@ -163,6 +163,13 @@ def find_top_matches_with_tm25(matches):
     return picks
 
 
+def _league_id(match):
+    try:
+        return int(((match or {}).get('league') or {}).get('id'))
+    except (TypeError, ValueError):
+        return None
+
+
 def find_market_picks(matches, exclude=()):
     """top + value + ТМ 2.5 в рыночном режиме; по матчу одна ставка с наибольшим перевесом."""
     if not getattr(Config, 'MARKET_STRATEGIES_ENABLED', True):
@@ -171,6 +178,10 @@ def find_market_picks(matches, exclude=()):
         # без привязки к рынку стратегии ставят по шаблонным кэфам (минус на бэктесте)
         logger.info("⏭️ Рыночные стратегии пропущены: MARKET_ANCHOR_ENABLED выключен")
         return []
+    allowed = {int(x) for x in (getattr(Config, 'MARKET_LEAGUE_IDS', None) or [])}
+    if allowed:
+        matches = [m for m in (matches or []) if _league_id(m) in allowed]
+    logger.info(f"🎯 Рыночные стратегии: {len(matches or [])} матчей в лигах рынка")
     found = []
     for name, fn in (('value', find_value_matches),
                      ('ТМ 2.5', find_tm25_matches),

@@ -79,3 +79,28 @@ def test_league_batch_is_paginated(monkeypatch):
                 {'name': 'Match Winner', 'values': [{'value': 'Home', 'odd': '2.0'}]}]}]}]}
     api._make_request = req
     assert sorted(api.get_odds_batch_for_league(39, '2026-12-20')) == [101, 102]
+
+
+def test_market_picks_only_in_market_leagues(monkeypatch):
+    seen = []
+    monkeypatch.setattr(sc, 'find_value_matches', lambda m: seen.extend(x['fixture_id'] for x in m) or [])
+    monkeypatch.setattr(sc, 'find_tm25_matches', lambda m: [])
+    monkeypatch.setattr(sc, 'find_top_matches', lambda m: [])
+    monkeypatch.setattr(sc.Config, 'MARKET_ANCHOR_ENABLED', True, raising=False)
+    monkeypatch.setattr(sc.Config, 'MARKET_LEAGUE_IDS', [140, 2], raising=False)
+    matches = [{'fixture_id': 1, 'league': {'id': 140}}, {'fixture_id': 2, 'league': {'id': 197}},
+               {'fixture_id': 3, 'league': {'id': '2'}}, {'fixture_id': 4}]
+    sc.find_market_picks(matches)
+    assert seen == [1, 3]
+
+    seen.clear()
+    monkeypatch.setattr(sc.Config, 'MARKET_LEAGUE_IDS', [], raising=False)   # пусто = все лиги
+    sc.find_market_picks(matches)
+    assert seen == [1, 2, 3, 4]
+
+
+def test_league_lists_consistent():
+    from app.config import Config
+    assert set(Config.LINE_MOVEMENT_LEAGUE_IDS) <= set(Config.LEAGUES)
+    assert set(Config.MARKET_LEAGUE_IDS) <= set(Config.LEAGUES)
+    assert all(lid in Config.LEAGUE_NAMES for lid in Config.LEAGUES)
