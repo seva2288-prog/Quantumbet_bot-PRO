@@ -43,6 +43,7 @@ from botcore.autobet import *  # noqa: F401,F403
 from botcore.simulator import *  # noqa: F401,F403
 from botcore.analysis import *  # noqa: F401,F403
 from botcore.odds_matches import *  # noqa: F401,F403
+from botcore.market import evaluate_selections
 
 __all__ = [
     'find_top_matches',
@@ -68,6 +69,13 @@ def find_top_matches(matches):
     x2_saved_count = 0
     cheap_fav_skipped = 0
     prob_filtered = 0
+    no_market = 0
+    no_value = 0
+    MARKET_ANCHOR = getattr(Config, 'MARKET_ANCHOR_ENABLED', False)
+    MIN_EDGE = getattr(Config, 'MARKET_MIN_EDGE', 2.0)
+    MAX_EDGE = getattr(Config, 'MARKET_MAX_EDGE', 15.0)
+    EV_MIN_70 = getattr(Config, 'EV_MIN_70', 8)
+    PROB_MIN_70 = getattr(Config, 'PROB_MIN_70', 52)
 
     X2_ENABLED = getattr(Config, 'X2_ENABLED', False)
     X2_MIN_POSITION_DIFF = getattr(Config, 'X2_MIN_POSITION_DIFF', 3)
@@ -177,97 +185,146 @@ def find_top_matches(matches):
             elif am == 'relegation' and hm == 'mid_table':
                 probs['away_win'] = probs.get('away_win', 0) + 0.05
 
-            bets = []
-            odds_template = {'1X': 1.85, 'X2': 1.85, 'П1': 2.10, 'П2': 2.10,
-                             'ТМ 2.5': 1.95, 'ТБ 2.5': 1.95, 'ОБЗ': 1.90}
-            for bt, label, pk in [('1X', '1X', '1X'), ('X2', 'X2', 'X2'),
-                                    ('П1', 'П1', 'home_win'), ('П2', 'П2', 'away_win'),
-                                    ('under', 'ТМ 2.5', 'under25'),
-                                    ('over', 'ТБ 2.5', 'over25'),
-                                    ('btts', 'ОБЗ', 'btts')]:
-                p = probs.get(pk, probs.get(pk.replace('25', '_2_5'), 0))
-                if p <= 0: continue
-                key = 'ТМ 2.5' if bt == 'under' else ('ТБ 2.5' if bt == 'over' else ('ОБЗ' if bt == 'btts' else label))
-                prob_pct = round(p * 100, 1)
-                calibrated_pct = calibrate_prob(prob_pct, use_bucket=True)
-                ev = round((calibrated_pct / 100 * odds_template[key] - 1) * 100, 1)
-                bets.append({
-                    'type': bt, 'label': label,
-                    'prob': prob_pct,
-                    'prob_calibrated': calibrated_pct,
-                    'ev': ev,
-                    'odds': odds_template[key], 'stake': 0,
-                    'odds_updated': False,
-                })
-            if not bets: continue
-            bets.sort(key=lambda x: x['ev'], reverse=True)
-            best_bet = bets[0]
-
-            if best_bet['prob'] > PROB_MAX_70:
-                prob_filtered += 1
-                continue
-
-            if best_bet['type'] in ('П1', '1X') and best_bet['odds'] < MIN_ODDS_1X:
-                cheap_fav_skipped += 1
-                continue
-
-            EV_MIN_70 = getattr(Config, 'EV_MIN_70', 8)
-            PROB_MIN_70 = getattr(Config, 'PROB_MIN_70', 52)
-            if best_bet['ev'] < EV_MIN_70: continue
-            if best_bet['prob'] < PROB_MIN_70: continue
-
-            if best_bet['ev'] > 40:
-                logger.warning(
-                    f"⚠️ HIGH EV {best_bet['ev']}%: {home} vs {away} — "
-                    f"prob={best_bet['prob']}% odds={best_bet['odds']} — понижаем stake"
+            if MARKET_ANCHOR:
+                # ★ Вероятность — из рынка, коэффициент — лучший реальный (botcore/market.py).
+                # Модель бота остаётся только для справки (model_prob).
+                fo = match.get('_preloaded_odds')
+                if not fo and fid:
+                    fo = football_api.get_match_odds(fid)
+                model_probs = {
+                    'П1': probs.get('home_win'), 'X': probs.get('draw'), 'П2': probs.get('away_win'),
+                    '1X': probs.get('1X'), 'X2': probs.get('X2'),
+                    'ТБ 2.5': probs.get('over25'), 'ТМ 2.5': probs.get('under25'),
+                    'ОБЗ': probs.get('btts'),
+                }
+                rows = evaluate_selections(fo, model_probs) if fo else []
+                if not rows:
+                    no_market += 1
+                    continue
+                bets = [{
+                    'type': r['type'], 'label': r['label'],
+                    'prob': r['prob'], 'prob_calibrated': r['prob'],
+                    'ev': r['edge'], 'odds': r['odds'], 'stake': 0,
+                    'odds_updated': True, 'bookmaker': r['bookmaker'],
+                    'fair_odds': r['fair_odds'], 'prob_source': r['prob_source'],
+                    'model_prob': r.get('model_prob'), 'market_anchored': True,
+                } for r in rows]
+                eligible = [b for b in bets
+                            if MIN_EDGE <= b['ev'] <= MAX_EDGE
+                            and PROB_MIN_70 <= b['prob'] <= PROB_MAX_70
+                            and not (b['type'] in ('П1', '1X') and b['odds'] < MIN_ODDS_1X)]
+                if not eligible:
+                    no_value += 1
+                    continue
+                best_bet = eligible[0]
+                kelly_stake = calculate_stake(bank=bank, prob_pct=best_bet['prob'],
+                                              odds=best_bet['odds'])
+                kelly_info = calculate_kelly_info(bank=bank, prob_pct=best_bet['prob'],
+                                                  odds=best_bet['odds'])
+                best_bet['kelly_full'] = kelly_info['kelly_full']
+                best_bet['kelly_quarter'] = kelly_info['kelly_quarter']
+                # CLV-фильтр влияет только на размер ставки: вероятность рынка не «подкручиваем»
+                final_stake, clv_action, _ = apply_clv_filter(
+                    source='70_percent', base_stake=kelly_stake,
+                    prob_pct=best_bet['prob'], odds=best_bet['odds'], bank=bank,
                 )
-                best_bet['high_ev_warning'] = True
+                if final_stake <= 0:
+                    logger.info(f"⏭️ CLV SKIP (70_percent): {home} vs {away}")
+                    continue
+                best_bet['stake'] = final_stake
+                best_bet['clv_action'] = clv_action
+            else:
+                bets = []
+                odds_template = {'1X': 1.85, 'X2': 1.85, 'П1': 2.10, 'П2': 2.10,
+                                 'ТМ 2.5': 1.95, 'ТБ 2.5': 1.95, 'ОБЗ': 1.90}
+                for bt, label, pk in [('1X', '1X', '1X'), ('X2', 'X2', 'X2'),
+                                        ('П1', 'П1', 'home_win'), ('П2', 'П2', 'away_win'),
+                                        ('under', 'ТМ 2.5', 'under25'),
+                                        ('over', 'ТБ 2.5', 'over25'),
+                                        ('btts', 'ОБЗ', 'btts')]:
+                    p = probs.get(pk, probs.get(pk.replace('25', '_2_5'), 0))
+                    if p <= 0: continue
+                    key = 'ТМ 2.5' if bt == 'under' else ('ТБ 2.5' if bt == 'over' else ('ОБЗ' if bt == 'btts' else label))
+                    prob_pct = round(p * 100, 1)
+                    calibrated_pct = calibrate_prob(prob_pct, use_bucket=True)
+                    ev = round((calibrated_pct / 100 * odds_template[key] - 1) * 100, 1)
+                    bets.append({
+                        'type': bt, 'label': label,
+                        'prob': prob_pct,
+                        'prob_calibrated': calibrated_pct,
+                        'ev': ev,
+                        'odds': odds_template[key], 'stake': 0,
+                        'odds_updated': False,
+                    })
+                if not bets: continue
+                bets.sort(key=lambda x: x['ev'], reverse=True)
+                best_bet = bets[0]
 
-            prob_for_kelly = best_bet.get('prob_calibrated', best_bet.get('prob', 0))
-            kelly_stake = calculate_stake(
-                bank=bank,
-                prob_pct=prob_for_kelly,
-                odds=best_bet.get('odds', 1.85),
-            )
-            kelly_info = calculate_kelly_info(
-                bank=bank,
-                prob_pct=prob_for_kelly,
-                odds=best_bet.get('odds', 1.85),
-            )
-            best_bet['kelly_full'] = kelly_info['kelly_full']
-            best_bet['kelly_quarter'] = kelly_info['kelly_quarter']
+                if best_bet['prob'] > PROB_MAX_70:
+                    prob_filtered += 1
+                    continue
 
-            final_stake, clv_action, adjusted_prob = apply_clv_filter(
-                source='70_percent',
-                base_stake=kelly_stake,
-                prob_pct=prob_for_kelly,
-                odds=best_bet.get('odds', 1.85),
-                bank=bank,
-            )
-            if final_stake <= 0:
-                logger.info(f"⏭️ CLV SKIP (70_percent): {home} vs {away}")
-                continue
+                if best_bet['type'] in ('П1', '1X') and best_bet['odds'] < MIN_ODDS_1X:
+                    cheap_fav_skipped += 1
+                    continue
 
-            best_bet['prob_calibrated'] = round(adjusted_prob, 1)
-            best_bet['clv_adjusted'] = True
-            if best_bet.get('odds', 0) > 1.01:
-                best_bet['ev'] = round(
-                    (adjusted_prob / 100 * best_bet['odds'] - 1) * 100, 1
+                EV_MIN_70 = getattr(Config, 'EV_MIN_70', 8)
+                PROB_MIN_70 = getattr(Config, 'PROB_MIN_70', 52)
+                if best_bet['ev'] < EV_MIN_70: continue
+                if best_bet['prob'] < PROB_MIN_70: continue
+
+                if best_bet['ev'] > 40:
+                    logger.warning(
+                        f"⚠️ HIGH EV {best_bet['ev']}%: {home} vs {away} — "
+                        f"prob={best_bet['prob']}% odds={best_bet['odds']} — понижаем stake"
+                    )
+                    best_bet['high_ev_warning'] = True
+
+                prob_for_kelly = best_bet.get('prob_calibrated', best_bet.get('prob', 0))
+                kelly_stake = calculate_stake(
+                    bank=bank,
+                    prob_pct=prob_for_kelly,
+                    odds=best_bet.get('odds', 1.85),
                 )
-
-            for b in bets:
-                b['stake'] = final_stake
-                b['clv_action'] = clv_action
-                b['prob_calibrated'] = round(adjusted_prob, 1)
-            best_bet['stake'] = final_stake
-            best_bet['clv_action'] = clv_action
-
-            if best_bet['ev'] < EV_MIN_70:
-                logger.info(
-                    f"⏭️ CLV EV SKIP ({best_bet['ev']}% < {EV_MIN_70}%): "
-                    f"{home} vs {away}"
+                kelly_info = calculate_kelly_info(
+                    bank=bank,
+                    prob_pct=prob_for_kelly,
+                    odds=best_bet.get('odds', 1.85),
                 )
-                continue
+                best_bet['kelly_full'] = kelly_info['kelly_full']
+                best_bet['kelly_quarter'] = kelly_info['kelly_quarter']
+
+                final_stake, clv_action, adjusted_prob = apply_clv_filter(
+                    source='70_percent',
+                    base_stake=kelly_stake,
+                    prob_pct=prob_for_kelly,
+                    odds=best_bet.get('odds', 1.85),
+                    bank=bank,
+                )
+                if final_stake <= 0:
+                    logger.info(f"⏭️ CLV SKIP (70_percent): {home} vs {away}")
+                    continue
+
+                best_bet['prob_calibrated'] = round(adjusted_prob, 1)
+                best_bet['clv_adjusted'] = True
+                if best_bet.get('odds', 0) > 1.01:
+                    best_bet['ev'] = round(
+                        (adjusted_prob / 100 * best_bet['odds'] - 1) * 100, 1
+                    )
+
+                for b in bets:
+                    b['stake'] = final_stake
+                    b['clv_action'] = clv_action
+                    b['prob_calibrated'] = round(adjusted_prob, 1)
+                best_bet['stake'] = final_stake
+                best_bet['clv_action'] = clv_action
+
+                if best_bet['ev'] < EV_MIN_70:
+                    logger.info(
+                        f"⏭️ CLV EV SKIP ({best_bet['ev']}% < {EV_MIN_70}%): "
+                        f"{home} vs {away}"
+                    )
+                    continue
 
             bt = best_bet['type']
             LIMIT_BT = getattr(Config, 'LIMIT_BET_TYPE_70', 15)
@@ -294,20 +351,22 @@ def find_top_matches(matches):
                     underdog_is_home = (x2_side == 'X2')
                     original_prob = x2_bet.get('prob', 0)
 
-                    if underdog_is_home:
-                        x2_bet['prob'] = round(original_prob + X2_HOME_BONUS, 1)
-                        x2_bet['home_advantage'] = True
-                    else:
-                        x2_bet['prob'] = round(original_prob - X2_AWAY_PENALTY, 1)
-                        x2_bet['home_advantage'] = False
+                    x2_bet['home_advantage'] = underdog_is_home
+                    if not MARKET_ANCHOR:
+                        # ручной бонус/штраф применяем только к старой модели:
+                        # к рыночной вероятности он добавил бы ложный перевес
+                        if underdog_is_home:
+                            x2_bet['prob'] = round(original_prob + X2_HOME_BONUS, 1)
+                        else:
+                            x2_bet['prob'] = round(original_prob - X2_AWAY_PENALTY, 1)
 
-                    if x2_bet.get('odds', 0) > 1.01:
-                        calibrated_x2 = calibrate_prob(x2_bet['prob'], use_bucket=True)
-                        x2_bet['prob_calibrated'] = calibrated_x2
-                        x2_bet['ev'] = round((calibrated_x2 / 100 * x2_bet['odds'] - 1) * 100, 1)
+                        if x2_bet.get('odds', 0) > 1.01:
+                            calibrated_x2 = calibrate_prob(x2_bet['prob'], use_bucket=True)
+                            x2_bet['prob_calibrated'] = calibrated_x2
+                            x2_bet['ev'] = round((calibrated_x2 / 100 * x2_bet['odds'] - 1) * 100, 1)
 
-                    bets.sort(key=lambda x: x['ev'], reverse=True)
-                    best_bet = bets[0]
+                        bets.sort(key=lambda x: x['ev'], reverse=True)
+                        best_bet = bets[0]
 
                 if (x2_bet is not None
                     and position_diff >= X2_MIN_POSITION_DIFF
@@ -374,6 +433,7 @@ def find_top_matches(matches):
     logger.info(
         f"📊 [70%+] Итого: {len(top)}, X2: {x2_saved_count}, "
         f"Skip 1X: {cheap_fav_skipped}, Prob-filter: {prob_filtered}"
+        + (f", рынок: нет линии {no_market}, нет перевеса {no_value}" if MARKET_ANCHOR else "")
     )
 
     if Config.LLM_ENABLED and top and Config.PREDICTION_ENGINE in ('llm', 'hybrid'):
@@ -385,7 +445,9 @@ def find_top_matches(matches):
                             'standings': m['standings'],
                             'weather_reason': m.get('weather_reason', ''),
                             'home_injuries': [], 'away_injuries': []} for m in top[:20]]
-            llm_results = llm_analyze_batch(llm_payload)
+            # В рыночном режиме LLM не меняет вероятности: на бэктесте даже модель
+            # Dixon–Coles не улучшает рынок, а LLM вероятности не считает вовсе.
+            llm_results = [] if MARKET_ANCHOR else llm_analyze_batch(llm_payload)
             for m, llm in zip(top[:20], llm_results):
                 if llm:
                     _apply_llm_to_match(m, llm, alpha=0.7)

@@ -33,7 +33,10 @@ from tools.backtest.bot_baseline import BotBaseline, calibrate_prob  # noqa: E40
 
 COLS = ['Date', 'HomeTeam', 'AwayTeam', 'FTHG', 'FTAG',
         'PSH', 'PSD', 'PSA', 'PSCH', 'PSCD', 'PSCA',
-        'P>2.5', 'P<2.5', 'PC>2.5', 'PC<2.5']
+        'P>2.5', 'P<2.5', 'PC>2.5', 'PC<2.5',
+        'B365H', 'B365D', 'B365A', 'BWH', 'BWD', 'BWA', 'WHH', 'WHD', 'WHA',
+        'MaxH', 'MaxD', 'MaxA', 'B365>2.5', 'B365<2.5', 'Max>2.5', 'Max<2.5']
+SOFT_BOOKS = {'Bet365': 'B365', 'BetWin': 'BW', 'WilliamHill': 'WH'}
 OUTCOMES = ['home', 'draw', 'away']
 
 
@@ -50,7 +53,7 @@ def load(data_dir):
         frames.append(df)
     df = pd.concat(frames, ignore_index=True).dropna(subset=['HomeTeam', 'FTHG', 'FTAG'])
     df['Date'] = pd.to_datetime(df['Date'], dayfirst=True, format='mixed')
-    odds_cols = [c for c in COLS if c.startswith('P')]
+    odds_cols = [c for c in COLS[5:]]
     df[odds_cols] = df[odds_cols].apply(pd.to_numeric, errors='coerce')
     df[odds_cols] = df[odds_cols].where(df[odds_cols] > 1.0)
     df['FTHG'] = df['FTHG'].astype(int)
@@ -61,6 +64,50 @@ def load(data_dir):
 def devig(*odds):
     inv = np.array([1 / o for o in odds])
     return inv / inv.sum()
+
+
+def _books(m):
+    """Коэффициенты матча в формате all_bookmakers, как их отдаёт FootballAPI._extract_best_odds."""
+    def g(c):
+        v = m.get(c)
+        return float(v) if v is not None and not pd.isna(v) else 0.0
+    books = {'Pinnacle': {'home': g('PSH'), 'draw': g('PSD'), 'away': g('PSA'),
+                          'over25': g('P>2.5'), 'under25': g('P<2.5')}}
+    for name, pre in SOFT_BOOKS.items():
+        books[name] = {'home': g(pre + 'H'), 'draw': g(pre + 'D'), 'away': g(pre + 'A'),
+                       'over25': g('B365>2.5') if pre == 'B365' else 0.0,
+                       'under25': g('B365<2.5') if pre == 'B365' else 0.0}
+    books['Max'] = {'home': g('MaxH'), 'draw': g('MaxD'), 'away': g('MaxA'),
+                    'over25': g('Max>2.5'), 'under25': g('Max<2.5')}
+    return books
+
+
+def simulate_market(p, min_prob=0.0, with_max=True):
+    """Стратегия бота в рыночном режиме (botcore/market.py) на исторических коэффициентах."""
+    from botcore.market import pick_best_bet, devig
+    rows = []
+    for _, r in p.iterrows():
+        books = {k: v for k, v in r.books.items() if with_max or k != 'Max'}
+        bet = pick_best_bet({'all_bookmakers': books}, min_prob=min_prob)
+        if not bet or bet['label'] not in ('П1', 'X', 'П2', 'ТБ 2.5', 'ТМ 2.5'):
+            continue
+        k = {'П1': 'home', 'X': 'draw', 'П2': 'away', 'ТБ 2.5': 'over_2_5', 'ТМ 2.5': 'under_2_5'}[bet['label']]
+        if k in OUTCOMES:
+            won = r.res == OUTCOMES.index(k)
+            close = None
+            if r.get('_close_odds') is not None:
+                close = devig(r['_close_odds'])[OUTCOMES.index(k)]
+        else:
+            won = (r.over == 1) == (k == 'over_2_5')
+            close = None
+            if r.get('_close_ou') is not None:
+                close = devig(r['_close_ou'])[0 if k == 'over_2_5' else 1]
+        rows.append({'won': won, 'profit': bet['odds'] - 1 if won else -1.0,
+                     'clv': bet['odds'] * close - 1 if close else np.nan})
+    b = pd.DataFrame(rows)
+    if b.empty:
+        return {'bets': 0, 'hit': np.nan, 'roi': np.nan, 'clv': np.nan}
+    return {'bets': len(b), 'hit': b.won.mean(), 'roi': b.profit.mean(), 'clv': b.clv.mean()}
 
 
 def predict_all(df, xi, window_days=3 * 365, min_train=150):
@@ -91,12 +138,15 @@ def predict_all(df, xi, window_days=3 * 365, min_train=150):
                 if m[['PSH', 'PSD', 'PSA']].notna().all():
                     r['odds_home'], r['odds_draw'], r['odds_away'] = m.PSH, m.PSD, m.PSA
                     r['mkt_home'], r['mkt_draw'], r['mkt_away'] = devig(m.PSH, m.PSD, m.PSA)
+                r['books'] = _books(m)
                 if m[['PSCH', 'PSCD', 'PSCA']].notna().all():
+                    r['_close_odds'] = [m.PSCH, m.PSCD, m.PSCA]
                     r['close_home'], r['close_draw'], r['close_away'] = devig(m.PSCH, m.PSCD, m.PSCA)
                 if m[['P>2.5', 'P<2.5']].notna().all():
                     r['odds_over_2_5'], r['odds_under_2_5'] = m['P>2.5'], m['P<2.5']
                     r['mkt_over_2_5'] = devig(m['P>2.5'], m['P<2.5'])[0]
                 if m[['PC>2.5', 'PC<2.5']].notna().all():
+                    r['_close_ou'] = [m['PC>2.5'], m['PC<2.5']]
                     r['close_over_2_5'] = devig(m['PC>2.5'], m['PC<2.5'])[0]
                 rows.append(r)
             for _, m in wk.iterrows():
@@ -200,7 +250,8 @@ def main():
             best_w, best_ll = w, ll
     add_blend(test, best_w)
     if args.save:
-        add_blend(p, best_w).to_csv(args.save, index=False)
+        add_blend(p, best_w).drop(columns=['books', '_close_odds', '_close_ou'],
+                                  errors='ignore').to_csv(args.save, index=False)
 
     print(f'Матчей в тесте: {len(test)} (сезоны {", ".join(args.test)}), xi={args.xi}, '
           f'вес Dixon–Coles в смеси={best_w:.2f}\n')
@@ -215,10 +266,20 @@ def main():
 
     print('\n| Модель | Порог EV | Ставок | Выиграно | ROI | Средний CLV |')
     print('| --- | --- | --- | --- | --- | --- |')
-    for m, cal in [('bot', True), ('dc', False), ('blend', False)]:
+    for m, cal in [('bot', True), ('dc', False)]:
         for thr in (0.02, 0.05, 0.08):
             s = simulate_bets(test, m, thr, calibrate=cal)
             print(f'| {names[m]} | {thr:.0%} | {s["bets"]} | {s["hit"]:.1%} | '
+                  f'{s["roi"]:+.1%} | {s["clv"]:+.1%} |')
+
+    print('\nРыночный режим (botcore/market.py): вероятность Pinnacle без маржи, '
+          'лучший коэффициент среди букмекеров, перевес 2–15%.\n')
+    print('| Букмекеры | Мин. вероятность | Ставок | Выиграно | ROI | Средний CLV |')
+    print('| --- | --- | --- | --- | --- | --- |')
+    for with_max, label in [(False, 'Bet365, BetWin, William Hill'), (True, '+ лучший по рынку (Max)')]:
+        for mp in (0.0, 0.5):
+            s = simulate_market(test, min_prob=mp, with_max=with_max)
+            print(f'| {label} | {mp:.0%} | {s["bets"]} | {s["hit"]:.1%} | '
                   f'{s["roi"]:+.1%} | {s["clv"]:+.1%} |')
 
 
