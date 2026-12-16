@@ -42,6 +42,7 @@ class Handlers:
 
 <b>📊 CLV-анализ:</b>
 /clv — средний Closing Line Value
+/clv_report — отчёт CLV против закрытия Pinnacle (/clv_report 30 — за 30 дней)
 
 <b>🎯 Grid Search:</b>
 /grid_search — автопоиск лучшей стратегии

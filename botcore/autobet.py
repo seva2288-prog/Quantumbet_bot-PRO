@@ -98,6 +98,11 @@ class AutoBetManager:
                 bookmaker=best_bet.get('bookmaker', '—'),
             )
             if inserted:
+                try:
+                    from botcore import clv_tracker
+                    clv_tracker.record_pick(match_data, source=match_data.get('source') or 'autobet')
+                except Exception as e:
+                    logger.error(f"CLV-учёт автоставки: {e}")
                 logger.info(f"💸 АВТОСТАВКА: {match_data.get('home')} vs {match_data.get('away')}")
                 try:
                     src = match_data.get('source', '')
@@ -184,6 +189,15 @@ class AutoBetManager:
                         )
                         if ok:
                             placed += 1
+                            try:
+                                from botcore import clv_tracker
+                                clv_tracker.record_pick(
+                                    {'fixture_id': fid, 'home': m.get('home', ''), 'away': m.get('away', ''),
+                                     'league': m.get('league', ''), 'match_time': m.get('match_time', '')},
+                                    source='dc_pair',
+                                    best_bet={'type': bt, 'label': bt, 'odds': odds, 'bookmaker': 'DC-пара'})
+                            except Exception as e:
+                                logger.error(f"CLV-учёт пары DC: {e}")
                             logger.info(f"💸 ПАРА DC: {m.get('home')} vs {m.get('away')} {bt} @ {odds}")
             if placed:
                 logger.info(f"💸 Ставок по парам двойного шанса: {placed}")
