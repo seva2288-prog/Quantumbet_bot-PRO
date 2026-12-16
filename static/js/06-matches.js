@@ -119,6 +119,7 @@ function buildAllItems(history, matches) {
             items.push({
                 type: 'match',
                 date: m.match_time || 'Сегодня',
+                match_time: m.match_time || '',
                 home: m.home || 'Unknown',
                 away: m.away || 'Unknown',
                 score: '-',
@@ -149,6 +150,7 @@ function buildAllItems(history, matches) {
             items.push({
                 type: 'history',
                 date: h.date || '-',
+                match_time: h.match_time || '',   // на карточке — время матча, а не время, когда бот нашёл ставку
                 home: h.home || 'Unknown',
                 away: h.away || 'Unknown',
                 score: (h.home_goals != null && h.away_goals != null)

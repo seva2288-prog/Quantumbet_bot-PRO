@@ -39,18 +39,6 @@
           "sizes": "192x192"
         }
       ]
-    },
-    {
-      "name": "X2 Стратегия",
-      "short_name": "X2",
-      "description": "Перейти к X2 матчам",
-      "url": "/?page=x2",
-      "icons": [
-        {
-          "src": "/static/icons/icon-192x192.png",
-          "sizes": "192x192"
-        }
-      ]
     }
   ],
   "categories": [

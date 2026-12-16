@@ -8,7 +8,7 @@ function switchPage(page) {
     const navBtn = document.querySelector(`.nav-item[data-page="${page}"]`);
     if (navBtn) {
         navBtn.classList.add('active');
-    } else if (page === 'x2' || page === 'today' || page === 'autobets' || page === 'simulator' || page === 'settings' || page === 'analytics' || page === 'calibration' || page === 'daily' || page === 'traintest' || page === 'split3way' || page === 'tools' || page === 'clv' || page === 'reviews') {
+    } else if (page === 'x2' || page === 'today' || page === 'autobets' || page === 'simulator' || page === 'settings' || page === 'analytics' || page === 'calibration' || page === 'daily' || page === 'traintest' || page === 'split3way' || page === 'tools' || page === 'clv' || page === 'reviews' || page === 'lab' || page === 'anomalies') {
         const navItems = document.querySelectorAll('.nav-item');
         const moreBtn = navItems[navItems.length - 1];
         if (moreBtn) moreBtn.classList.add('active');
@@ -48,7 +48,7 @@ function switchPage(page) {
     else if (page === 'today') loadPageData('today');
     else if (page === 'x2') renderX2Page();
     else if (page === 'ht') loadHtPage();
-    else if (page === 'lab') loadLab();
+    else if (page === 'lab') { loadLab(); loadBotHealth(); }
     else if (page === 'snapshots') loadSnapshots();
     else if (page === 'autobets') loadAutobets();
     else if (page === 'simulator') loadSimPresets();

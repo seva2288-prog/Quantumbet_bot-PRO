@@ -32,7 +32,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/own-theme.css') }}?v=20">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=22">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=23">
 </head>
 <body class="own-ui on-dashboard">
 
@@ -283,15 +283,15 @@
 
             <div class="filter-group">
                 <button class="filter-btn active" data-filter="all" onclick="setMatchFilter('all')">Все</button>
-                <button class="filter-btn" data-filter="active" onclick="setMatchFilter('active')">🟢 Активные</button>
-                <button class="filter-btn" data-filter="win" onclick="setMatchFilter('win')">✅ WIN</button>
-                <button class="filter-btn" data-filter="loss" onclick="setMatchFilter('loss')">❌ LOSS</button>
-                <button class="filter-btn" data-filter="pending" onclick="setMatchFilter('pending')">⏳ Ожидание</button>
-                <button class="filter-btn" data-filter="dm_live" onclick="setMatchFilter('dm_live')">🔴 Идут</button>
-                <button class="filter-btn" data-filter="dm_fin" onclick="setMatchFilter('dm_fin')">🏁 Завершены</button>
-                <button class="filter-btn" data-filter="dm_soon" onclick="setMatchFilter('dm_soon')">🕒 Скоро</button>
-                <button class="filter-btn" data-filter="dm_move" onclick="setMatchFilter('dm_move')">🔥 Движение 5%+</button>
-                <button class="filter-btn" data-filter="fav" onclick="setMatchFilter('fav')">⭐ Избранные</button>
+                <button class="filter-btn" data-filter="active" onclick="setMatchFilter('active')">Активные</button>
+                <button class="filter-btn" data-filter="win" onclick="setMatchFilter('win')">WIN</button>
+                <button class="filter-btn" data-filter="loss" onclick="setMatchFilter('loss')">LOSS</button>
+                <button class="filter-btn" data-filter="pending" onclick="setMatchFilter('pending')">Ожидание</button>
+                <button class="filter-btn" data-filter="dm_live" onclick="setMatchFilter('dm_live')">Идут</button>
+                <button class="filter-btn" data-filter="dm_fin" onclick="setMatchFilter('dm_fin')">Завершены</button>
+                <button class="filter-btn" data-filter="dm_soon" onclick="setMatchFilter('dm_soon')">Скоро</button>
+                <button class="filter-btn" data-filter="dm_move" onclick="setMatchFilter('dm_move')">Движение 5%+</button>
+                <button class="filter-btn" data-filter="fav" onclick="setMatchFilter('fav')">Избранные</button>
             </div>
 
             <div class="dm-sortrow">
@@ -1665,6 +1665,20 @@
                 <button class="btn btn-outline" onclick="loadLab()" style="padding:4px 10px;font-size:10px;">🔄</button>
             </div>
         </div>
+        <div class="card">
+            <div class="card-header"><h2>Инструменты исследования</h2></div>
+            <div class="lab-tools">
+                <button class="btn btn-outline" onclick="switchPage('simulator')">Симулятор стратегий</button>
+                <button class="btn btn-outline" onclick="switchPage('calibration')">Анализ калибровки</button>
+                <button class="btn btn-outline" onclick="switchPage('traintest')">Train/Test Split</button>
+                <button class="btn btn-outline" onclick="switchPage('split3way')">3-Way Split</button>
+                <button class="btn btn-outline" onclick="switchPage('anomalies')">Аномалии</button>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h2>Расход API</h2></div>
+            <div id="labApiUsage" style="font-size:11px;color:var(--text-tertiary);line-height:1.6;">Откройте «Главную», чтобы загрузить данные.</div>
+        </div>
         <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:10px;">
                 Здесь собираются аномалии с EV > 50%. Проверяем, выгодно ли ставить в обратную сторону.
             </div>
@@ -1702,24 +1716,24 @@
 <!-- ============================================================ -->
 <nav class="bottom-nav" role="navigation">
     <button class="nav-item active" data-page="dashboard" onclick="switchPage('dashboard')">
-        <span class="icon">📊</span>
+        <span class="icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span>
         <span class="label">Главная</span>
     </button>
     <button class="nav-item" data-page="matches" onclick="switchPage('matches')">
-        <span class="icon">🎯</span>
+        <span class="icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></span>
         <span class="label">Матчи</span>
     </button>
     <button class="nav-item" data-page="today" onclick="switchPage('today')">
-        <span class="icon">📅</span>
+        <span class="icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
         <span class="label">Сегодня</span>
     </button>
     <button class="nav-item" data-page="live" onclick="switchPage('live')">
-        <span class="icon">⚡</span>
+        <span class="icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span>
         <span class="label">Live</span>
         <span class="nav-badge" id="liveNavBadge" style="display:none;">0</span>
     </button>
     <button class="nav-item" onclick="toggleMoreMenu()">
-        <span class="icon">⋯</span>
+        <span class="icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></span>
         <span class="label">Ещё</span>
     </button>
 </nav>
@@ -1733,7 +1747,7 @@
         <div class="bottom-sheet-title">Меню</div>
 
         <button class="sheet-item" onclick="openFromMore('tools')">
-            <span class="sheet-icon">🧮</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h4"/></svg></span>
             <div>
                 <div class="sheet-label">Проверка кэфа и банкролл</div>
                 <div class="sheet-desc">Стоит ли ставить по кэфу вашей конторы, Келли, сигнал 85'</div>
@@ -1741,7 +1755,7 @@
         </button>
 
         <button class="sheet-item" onclick="openFromMore('clv')">
-            <span class="sheet-icon">📈</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></span>
             <div>
                 <div class="sheet-label">Панель CLV</div>
                 <div class="sheet-desc">Перевес над закрытием по неделям и стратегиям</div>
@@ -1749,7 +1763,7 @@
         </button>
 
         <button class="sheet-item" onclick="openFromMore('reviews')">
-            <span class="sheet-icon">🤖</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg></span>
             <div>
                 <div class="sheet-label">Разборы Claude</div>
                 <div class="sheet-desc">Разборы ставок и еженедельные отчёты</div>
@@ -1757,7 +1771,7 @@
         </button>
 
         <button class="sheet-item" onclick="openFromMore('snapshots')">
-            <span class="sheet-icon">📸</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg></span>
             <div>
                 <div class="sheet-label">Снимки</div>
                 <div class="sheet-desc">История кэфов по матчам</div>
@@ -1765,7 +1779,7 @@
         </button>
 
         <button class="sheet-item" onclick="openFromMore('ht')">
-            <span class="sheet-icon">⏱</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/></svg></span>
             <div>
                 <div class="sheet-label">Перерыв</div>
                 <div class="sheet-desc">Сигналы в перерыве (тест)</div>
@@ -1773,7 +1787,7 @@
         </button>
 
         <button class="sheet-item" onclick="openFromMore('lab')">
-            <span class="sheet-icon">🧪</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v7.31L4.2 19.2A2 2 0 0 0 5.93 22h12.14a2 2 0 0 0 1.73-2.8L14 9.31V2"/><path d="M8.5 2h7M7 16h10"/></svg></span>
             <div>
                 <div class="sheet-label">Лаборатория</div>
                 <div class="sheet-desc">Проверки и эксперименты</div>
@@ -1781,7 +1795,7 @@
         </button>
 
         <button class="sheet-item" onclick="openFromMore('analytics')">
-            <span class="sheet-icon">📈</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17V11M13 17V7M18 17v-4"/></svg></span>
             <div>
                 <div class="sheet-label">Аналитика</div>
                 <div class="sheet-desc">Графики, стратегии, типы ставок, CLV</div>
@@ -1789,71 +1803,23 @@
         </button>
 
         <button class="sheet-item" onclick="openFromMore('daily')">
-            <span class="sheet-icon">📅</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
             <div>
                 <div class="sheet-label">Статистика по дням</div>
                 <div class="sheet-desc">Прибыль, WIN/LOSS по каждому дню</div>
             </div>
         </button>
 
-        <button class="sheet-item" onclick="openFromMore('x2')">
-            <span class="sheet-icon">🔥</span>
-            <div>
-                <div class="sheet-label">X2 стратегия</div>
-                <div class="sheet-desc">Аутсайдер не проиграет</div>
-            </div>
-        </button>
-
         <button class="sheet-item" onclick="openFromMore('autobets')">
-            <span class="sheet-icon">💸</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
             <div>
                 <div class="sheet-label">Автоставки</div>
                 <div class="sheet-desc">Виртуальный банк с реальными кэфами</div>
             </div>
         </button>
 
-        <button class="sheet-item" onclick="openFromMore('simulator')">
-            <span class="sheet-icon">🧪</span>
-            <div>
-                <div class="sheet-label">Симулятор стратегий</div>
-                <div class="sheet-desc">Проверка стратегий + Grid Search</div>
-            </div>
-        </button>
-
-        <button class="sheet-item" onclick="openFromMore('calibration')">
-            <span class="sheet-icon">📊</span>
-            <div>
-                <div class="sheet-label">Анализ калибровки</div>
-                <div class="sheet-desc">Проверка: завышает ли модель prob</div>
-            </div>
-        </button>
-
-        <button class="sheet-item" onclick="openFromMore('traintest')">
-            <span class="sheet-icon">🎓</span>
-            <div>
-                <div class="sheet-label">Train/Test Split</div>
-                <div class="sheet-desc">Проверка стратегии на честных данных</div>
-            </div>
-        </button>
-
-        <button class="sheet-item" onclick="openFromMore('anomalies')">
-            <span class="sheet-icon">🚫</span>
-            <div>
-                <div class="sheet-label">Аномалии</div>
-                <div class="sheet-desc">Пропущенные матчи — проверка фильтра</div>
-            </div>
-        </button>
-
-        <button class="sheet-item" onclick="openFromMore('split3way')">
-            <span class="sheet-icon">🔬</span>
-            <div>
-                <div class="sheet-label">3-Way Split</div>
-                <div class="sheet-desc">Train + Validate + Test — максимальная надёжность</div>
-            </div>
-        </button>
-
         <button class="sheet-item" onclick="closeMoreMenu(); openSettings()">
-            <span class="sheet-icon">⚙️</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
             <div>
                 <div class="sheet-label">Настройки</div>
                 <div class="sheet-desc">Банк, тема, экспорт, бэкап</div>
@@ -1861,7 +1827,7 @@
         </button>
 
         <button class="sheet-item" onclick="closeMoreMenu(); installPWA()">
-            <span class="sheet-icon">📲</span>
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg></span>
             <div>
                 <div class="sheet-label">Установить приложение</div>
                 <div class="sheet-desc">Добавить на главный экран</div>
@@ -2123,20 +2089,20 @@
 <!-- ============================================================ -->
 <!-- ЧАСТЬ 3/3 — JAVASCRIPT (v23.0 — все 13 фиксов)                -->
 <!-- ============================================================ -->
-<script src="{{ url_for('static', filename='js/01-core.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/05-cards.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/09-x2.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/10-autobets-simulator.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/11-lab.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/12-settings-pwa.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/13-anomalies-init.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/14-today-calendar.js') }}?v=22"></script>
-<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=22"></script>
+<script src="{{ url_for('static', filename='js/01-core.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/05-cards.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/09-x2.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/10-autobets-simulator.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/11-lab.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/12-settings-pwa.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/13-anomalies-init.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/14-today-calendar.js') }}?v=23"></script>
+<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=23"></script>
 </body>
 </html>   

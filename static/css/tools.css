@@ -33,3 +33,21 @@
 .review-item.collapsed { max-height: 120px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 .l85-item { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; margin-bottom: 8px; font-size: 12px; }
 .l85-item.value { border-color: rgba(251, 191, 36, 0.6); }
+
+/* Фильтры ставок: одна строка с горизонтальной прокруткой вместо полэкрана кнопок */
+#page-matches .filter-group {
+    display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+}
+#page-matches .filter-group::-webkit-scrollbar { display: none; }
+#page-matches .filter-group .filter-btn { flex: 0 0 auto; white-space: nowrap; }
+
+/* Единые линейные иконки (меню и нижняя навигация) */
+.ui-icon { width: 22px; height: 22px; display: block; }
+.nav-item .icon .ui-icon { width: 22px; height: 22px; margin: 0 auto; }
+.sheet-icon { display: flex; align-items: center; justify-content: center; color: var(--emerald-400); }
+.sheet-icon .ui-icon { width: 24px; height: 24px; }
+
+/* Лаборатория: кнопки инструментов исследования */
+.lab-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lab-tools .btn { padding: 10px 8px; font-size: 12px; }
