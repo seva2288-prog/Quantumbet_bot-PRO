@@ -162,6 +162,17 @@ def keepalive():
     return jsonify({'status': 'ok', 'timestamp': datetime.now().isoformat()})
 
 
+@app.route('/api/admin/weekly_digest', methods=['GET'])
+def api_weekly_digest():
+    """Сводка CLV + проблем в логах для еженедельного разбора (нужен X-Admin-Token)."""
+    from botcore import ops_digest
+    try:
+        days = max(1, min(int(request.args.get('days', 7)), 90))
+    except ValueError:
+        days = 7
+    return jsonify(ops_digest.build_digest(days))
+
+
 @app.route('/api/matches_log', methods=['GET'])
 def api_matches_log():
     try:

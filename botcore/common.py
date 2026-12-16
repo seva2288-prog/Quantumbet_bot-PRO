@@ -106,6 +106,13 @@ __all__ = [
 
 logger = get_logger('__main__')   # то же имя логгера, что было в main.py
 
+# Журнал ошибок и запусков задач на диске для /api/admin/weekly_digest
+try:
+    from botcore import ops_digest as _ops_digest
+    _ops_digest.install()
+except Exception as _e:  # журнал не должен мешать запуску бота
+    logger.warning(f"ops_digest: {_e}")
+
 
 storage.SNAPSHOT_HEARTBEAT_SEC = int(getattr(Config, 'LINE_MOVEMENT_SNAPSHOT_HEARTBEAT_MIN', 25) * 60)
 
