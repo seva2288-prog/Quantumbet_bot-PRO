@@ -44,6 +44,7 @@ from botcore.simulator import *  # noqa: F401,F403
 from botcore.analysis import *  # noqa: F401,F403
 from botcore.odds_matches import *  # noqa: F401,F403
 from botcore.strat_top import *  # noqa: F401,F403
+from botcore.market import evaluate_selections
 
 __all__ = [
     'find_value_matches',
@@ -76,6 +77,10 @@ def find_value_matches(matches, max_bets=None):
     clv_skipped = 0
     prob_filtered = 0
     odds_fallback = 0
+    no_value = 0
+    MARKET_ANCHOR = getattr(Config, 'MARKET_ANCHOR_ENABLED', False)
+    MIN_EDGE = getattr(Config, 'MARKET_MIN_EDGE', 2.0)
+    MAX_EDGE = getattr(Config, 'MARKET_MAX_EDGE', 15.0)
 
     for match in matches:
         if not match or not isinstance(match, dict): continue
@@ -203,71 +208,92 @@ def find_value_matches(matches, max_bets=None):
                     
                 return (ev, calibrated_pct / 100, calibrated_pct)
 
-            candidates_bc = []
+            if MARKET_ANCHOR:
+                # ★ Вероятность — из рынка (botcore/market.py), модель только для справки
+                rows = evaluate_selections(fo, {
+                    '1X': probs.get('1X'), 'X2': probs.get('X2'),
+                    'П1': probs.get('home_win'), 'П2': probs.get('away_win'),
+                })
+                candidates_bc = [{
+                    'type': r['label'], 'label': f"{r['label']} 💎",
+                    'prob': r['prob'], 'prob_calibrated': r['prob'],
+                    'model_prob': r.get('model_prob'),
+                    'ev': r['edge'], 'odds': r['odds'],
+                    'bookmaker': r['bookmaker'] or '—',
+                    'fair_odds': r['fair_odds'], 'prob_source': r['prob_source'],
+                    'market_anchored': True,
+                } for r in rows
+                    if r['label'] in ('1X', 'X2', 'П1', 'П2')
+                    and r['odds'] >= VALUE_MIN_ODDS
+                    and MIN_EDGE <= r['edge'] <= MAX_EDGE]
+                if not candidates_bc:
+                    no_value += 1
+            else:
+                candidates_bc = []
 
-            p_1x = probs.get('1X', 0)
-            odds_1x = fo.get('1x_odds', 0) or 0
-            if odds_1x >= VALUE_MIN_ODDS:
-                res = _compute_value(p_1x, odds_1x)
-                if res:
-                    ev, bp, cal = res
-                    if ev >= VALUE_MIN_EV:
-                        candidates_bc.append({
-                            'type': '1X', 'label': '1X 💎',
-                            'prob': round(bp * 100, 1),
-                            'prob_calibrated': round(cal, 1),
-                            'model_prob': round(p_1x * 100, 1),
-                            'ev': round(ev, 1), 'odds': odds_1x,
-                            'bookmaker': fo.get('bookmaker', '—'),
-                        })
+                p_1x = probs.get('1X', 0)
+                odds_1x = fo.get('1x_odds', 0) or 0
+                if odds_1x >= VALUE_MIN_ODDS:
+                    res = _compute_value(p_1x, odds_1x)
+                    if res:
+                        ev, bp, cal = res
+                        if ev >= VALUE_MIN_EV:
+                            candidates_bc.append({
+                                'type': '1X', 'label': '1X 💎',
+                                'prob': round(bp * 100, 1),
+                                'prob_calibrated': round(cal, 1),
+                                'model_prob': round(p_1x * 100, 1),
+                                'ev': round(ev, 1), 'odds': odds_1x,
+                                'bookmaker': fo.get('bookmaker', '—'),
+                            })
 
-            p_x2 = probs.get('X2', 0)
-            odds_x2 = fo.get('x2_odds', 0) or 0
-            if odds_x2 >= VALUE_MIN_ODDS:
-                res = _compute_value(p_x2, odds_x2)
-                if res:
-                    ev, bp, cal = res
-                    if ev >= VALUE_MIN_EV:
-                        candidates_bc.append({
-                            'type': 'X2', 'label': 'X2 💎',
-                            'prob': round(bp * 100, 1),
-                            'prob_calibrated': round(cal, 1),
-                            'model_prob': round(p_x2 * 100, 1),
-                            'ev': round(ev, 1), 'odds': odds_x2,
-                            'bookmaker': fo.get('bookmaker', '—'),
-                        })
+                p_x2 = probs.get('X2', 0)
+                odds_x2 = fo.get('x2_odds', 0) or 0
+                if odds_x2 >= VALUE_MIN_ODDS:
+                    res = _compute_value(p_x2, odds_x2)
+                    if res:
+                        ev, bp, cal = res
+                        if ev >= VALUE_MIN_EV:
+                            candidates_bc.append({
+                                'type': 'X2', 'label': 'X2 💎',
+                                'prob': round(bp * 100, 1),
+                                'prob_calibrated': round(cal, 1),
+                                'model_prob': round(p_x2 * 100, 1),
+                                'ev': round(ev, 1), 'odds': odds_x2,
+                                'bookmaker': fo.get('bookmaker', '—'),
+                            })
 
-            p_home = probs.get('home_win', 0)
-            odds_home = fo.get('home_odds', 0) or 0
-            if odds_home >= VALUE_MIN_ODDS:
-                res = _compute_value(p_home, odds_home)
-                if res:
-                    ev, bp, cal = res
-                    if ev >= VALUE_MIN_EV:
-                        candidates_bc.append({
-                            'type': 'П1', 'label': 'П1 💎',
-                            'prob': round(bp * 100, 1),
-                            'prob_calibrated': round(cal, 1),
-                            'model_prob': round(p_home * 100, 1),
-                            'ev': round(ev, 1), 'odds': odds_home,
-                            'bookmaker': fo.get('bookmaker', '—'),
-                        })
+                p_home = probs.get('home_win', 0)
+                odds_home = fo.get('home_odds', 0) or 0
+                if odds_home >= VALUE_MIN_ODDS:
+                    res = _compute_value(p_home, odds_home)
+                    if res:
+                        ev, bp, cal = res
+                        if ev >= VALUE_MIN_EV:
+                            candidates_bc.append({
+                                'type': 'П1', 'label': 'П1 💎',
+                                'prob': round(bp * 100, 1),
+                                'prob_calibrated': round(cal, 1),
+                                'model_prob': round(p_home * 100, 1),
+                                'ev': round(ev, 1), 'odds': odds_home,
+                                'bookmaker': fo.get('bookmaker', '—'),
+                            })
 
-            p_away = probs.get('away_win', 0)
-            odds_away = fo.get('away_odds', 0) or 0
-            if odds_away >= VALUE_MIN_ODDS:
-                res = _compute_value(p_away, odds_away)
-                if res:
-                    ev, bp, cal = res
-                    if ev >= VALUE_MIN_EV:
-                        candidates_bc.append({
-                            'type': 'П2', 'label': 'П2 💎',
-                            'prob': round(bp * 100, 1),
-                            'prob_calibrated': round(cal, 1),
-                            'model_prob': round(p_away * 100, 1),
-                            'ev': round(ev, 1), 'odds': odds_away,
-                            'bookmaker': fo.get('bookmaker', '—'),
-                        })
+                p_away = probs.get('away_win', 0)
+                odds_away = fo.get('away_odds', 0) or 0
+                if odds_away >= VALUE_MIN_ODDS:
+                    res = _compute_value(p_away, odds_away)
+                    if res:
+                        ev, bp, cal = res
+                        if ev >= VALUE_MIN_EV:
+                            candidates_bc.append({
+                                'type': 'П2', 'label': 'П2 💎',
+                                'prob': round(bp * 100, 1),
+                                'prob_calibrated': round(cal, 1),
+                                'model_prob': round(p_away * 100, 1),
+                                'ev': round(ev, 1), 'odds': odds_away,
+                                'bookmaker': fo.get('bookmaker', '—'),
+                            })
 
             if not candidates_bc:
                 continue
@@ -296,15 +322,19 @@ def find_value_matches(matches, max_bets=None):
                 clv_skipped += 1
                 continue
 
-            best_bet['prob_calibrated'] = round(adjusted_prob, 1)
-            best_bet['clv_adjusted'] = True
-            if best_bet.get('odds', 0) > 1.01:
-                best_bet['ev'] = round(
-                    (adjusted_prob / 100 * best_bet['odds'] - 1) * 100, 1
-                )
+            if MARKET_ANCHOR:
+                # CLV-фильтр меняет только размер ставки, вероятность рынка не трогаем
+                adjusted_prob = best_bet['prob']
+            else:
+                best_bet['prob_calibrated'] = round(adjusted_prob, 1)
+                best_bet['clv_adjusted'] = True
+                if best_bet.get('odds', 0) > 1.01:
+                    best_bet['ev'] = round(
+                        (adjusted_prob / 100 * best_bet['odds'] - 1) * 100, 1
+                    )
 
-            if best_bet['ev'] < VALUE_MIN_EV:
-                continue
+                if best_bet['ev'] < VALUE_MIN_EV:
+                    continue
 
             for b in candidates_bc:
                 b['stake'] = final_stake
@@ -347,6 +377,7 @@ def find_value_matches(matches, max_bets=None):
         f"💎 [VALUE] Найдено: {len(value_candidates)}, взято: {len(top)}, "
         f"CLV-skip: {clv_skipped}, Prob-filter: {prob_filtered}, "
         f"Odds-fallback: {odds_fallback}"
+        + (f", рынок: нет перевеса {no_value}" if MARKET_ANCHOR else "")
     )
     return top
 

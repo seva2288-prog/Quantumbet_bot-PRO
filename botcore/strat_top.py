@@ -528,10 +528,13 @@ def find_tm25_matches(matches):
         'clv_skipped': 0, 'intl_skipped': 0,
         'league_bonus': 0, 'league_limit': 0,
         'form_skipped': 0, 'h2h_skipped': 0, 'prob_filtered': 0,
-        'no_odds': 0,
+        'no_odds': 0, 'no_value': 0,
     }
     seen_keys = set()
     league_bet_count = {}
+    MARKET_ANCHOR = getattr(Config, 'MARKET_ANCHOR_ENABLED', False)
+    MIN_EDGE = getattr(Config, 'MARKET_MIN_EDGE', 2.0)
+    MAX_EDGE = getattr(Config, 'MARKET_MAX_EDGE', 15.0)
 
     for match in matches:
         if len(tm25_candidates) >= MAX_TM25_BETS: break
@@ -631,6 +634,56 @@ def find_tm25_matches(matches):
             odds_tm25 = real_odds if real_odds > 1.01 else 1.95
 
             is_whitelisted = Config.is_tm25_league_whitelisted(league_name)
+
+            if MARKET_ANCHOR:
+                # ★ Вероятность ТМ 2.5 — из рынка, коэффициент — лучший реальный.
+                # Шаблон 1.95 и бонус лиги к EV в этом режиме не используются.
+                if not fo.get('all_bookmakers') and fid:
+                    fo = football_api.get_match_odds(fid) or {}
+                row = next((r for r in evaluate_selections(fo, {'ТМ 2.5': p_under})
+                            if r['label'] == 'ТМ 2.5'), None)
+                if not row or not (MIN_EDGE <= row['edge'] <= MAX_EDGE):
+                    stats['no_value'] += 1
+                    continue
+                if row['prob'] < STANDARD_MIN_PROB * 100 or row['prob'] > PROB_MAX_70:
+                    stats['prob_filtered'] += 1
+                    continue
+                level = 'PREMIUM' if row['prob'] >= PREMIUM_MIN_PROB * 100 else 'STANDARD'
+                source = 'tm25_premium' if level == 'PREMIUM' else 'tm25_standard'
+                stake = _calculate_tm25_stake(USE_KELLY, bank, row['prob'], row['odds'])
+                final_stake, clv_action, _ = apply_clv_filter(
+                    source=source, base_stake=stake, prob_pct=row['prob'],
+                    odds=row['odds'], bank=bank,
+                )
+                if final_stake <= 0:
+                    stats['clv_skipped'] += 1
+                    continue
+                country_name, country_flag = _get_country_flag(league_id)
+                best_bet = {'type': 'under',
+                            'label': 'ТМ 2.5 🔥' if level == 'PREMIUM' else 'ТМ 2.5',
+                            'prob': row['prob'], 'prob_calibrated': row['prob'],
+                            'model_prob': row.get('model_prob'),
+                            'ev': row['edge'], 'odds': row['odds'],
+                            'bookmaker': row['bookmaker'] or '—',
+                            'fair_odds': row['fair_odds'], 'prob_source': row['prob_source'],
+                            'market_anchored': True,
+                            'stake': final_stake, 'clv_action': clv_action,
+                            'level': level, 'league_bonus': False, 'odds_updated': True}
+                tm25_candidates.append({
+                    "home": home, "away": away, "league": league_name,
+                    "country": country_name, "country_flag": country_flag,
+                    "fixture_id": fid, "match_time": match_time,
+                    "home_xg": round(home_xg, 2), "away_xg": round(away_xg, 2),
+                    "total_xg": round(total_xg, 2),
+                    "home_form": home_form, "away_form": away_form,
+                    "standings": {"home_position": hp, "away_position": ap},
+                    "bets": [best_bet], "best_bet": best_bet,
+                    "source": source, "weather_reason": "🌤️",
+                    "_preloaded_odds": fo,
+                })
+                stats['premium_found' if level == 'PREMIUM' else 'standard_found'] += 1
+                league_bet_count[league_name] = cur_league_bets + 1
+                continue
 
             if p_under_pct > PROB_MAX_70:
                 stats['prob_filtered'] += 1
@@ -752,6 +805,7 @@ def find_tm25_matches(matches):
     logger.info(
         f"📊 [ТМ2.5] PREMIUM: {stats['premium_found']}, STANDARD: {stats['standard_found']} | "
         f"CLV-skip: {stats['clv_skipped']}, Prob-filter: {stats['prob_filtered']}"
+        + (f", рынок: нет перевеса {stats['no_value']}" if MARKET_ANCHOR else "")
     )
     tm25_candidates.sort(key=lambda x: x['best_bet']['ev'], reverse=True)
     return tm25_candidates
