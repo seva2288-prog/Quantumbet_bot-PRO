@@ -152,7 +152,7 @@ def find_value_matches(matches, max_bets=None):
                     if len(vals) >= 2:
                         v_max = max(vals)
                         v_avg = sum(vals) / len(vals)
-                        if v_max - v_avg > 1.5 or v_max / v_avg > 2.5:
+                        if v_max / v_avg > 1.6:   # относительный порог: на кэфах ~10+ разница 2 — норма
                             logger.warning(
                                 f"⏭️ VALUE ANOMALY SKIP: {home} vs {away} | "
                                 f"{mkt_key}: max={v_max} avg={v_avg:.2f} (diff={v_max - v_avg:.2f})"
