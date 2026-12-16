@@ -190,6 +190,27 @@ def api_admin_notify():
     return jsonify({'status': 'ok'})
 
 
+_APIFOOTBALL_READ_ENDPOINTS = {'/fixtures', '/fixtures/events', '/leagues', '/status'}
+
+
+@app.route('/api/admin/apifootball', methods=['GET'])
+def api_admin_apifootball():
+    """Только чтение API-Football ключом бота для внешних исследований (нужен X-Admin-Token).
+
+    ?endpoint=/fixtures&league=39&season=2024 — остальные параметры уходят в API как есть.
+    Ключ наружу не отдаётся; разрешены только эндпоинты из _APIFOOTBALL_READ_ENDPOINTS.
+    """
+    endpoint = request.args.get('endpoint', '')
+    if endpoint not in _APIFOOTBALL_READ_ENDPOINTS:
+        return jsonify({'status': 'error',
+                        'error': f'endpoint не из списка {sorted(_APIFOOTBALL_READ_ENDPOINTS)}'}), 400
+    params = {k: v for k, v in request.args.items() if k != 'endpoint'}
+    data = football_api._make_request(endpoint, params)
+    if data is None:
+        return jsonify({'status': 'error', 'error': 'API-Football не ответил (см. логи)'}), 502
+    return jsonify(data)
+
+
 @app.route('/api/matches_log', methods=['GET'])
 def api_matches_log():
     try:
