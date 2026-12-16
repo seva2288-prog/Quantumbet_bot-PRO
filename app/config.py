@@ -86,6 +86,10 @@ class Config:
     MARKET_ANCHOR_ENABLED = os.getenv("MARKET_ANCHOR_ENABLED", "true").lower() in ("1", "true", "yes")
     # Рыночные стратегии (value, ТМ 2.5, top) в /update рядом с Line Movement
     MARKET_STRATEGIES_ENABLED = os.getenv("MARKET_STRATEGIES_ENABLED", "true").lower() in ("1", "true", "yes")
+    # Лайв-сигнал 85': уведомление в личку админа, когда фаворит ≥65% не ведёт к 85-й минуте.
+    # Порог: лайв-кэф на ТБ (счёт + 0.5) выше честного по бэктесту (2.0–2.4).
+    LATE85_ALERTS_ENABLED = os.getenv("LATE85_ALERTS_ENABLED", "true").lower() in ("1", "true", "yes")
+    LATE85_ODDS_MIN = float(os.getenv("LATE85_ODDS_MIN", "2.4"))
     MARKET_MAX_PICKS = int(os.getenv("MARKET_MAX_PICKS", "10"))
     MARKET_MIN_EDGE = float(os.getenv("MARKET_MIN_EDGE", "2"))    # %, минимальный перевес
     MARKET_MAX_EDGE = float(os.getenv("MARKET_MAX_EDGE", "15"))   # %, выше — вероятно ошибка в линии

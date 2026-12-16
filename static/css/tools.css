@@ -1,0 +1,35 @@
+/* Инструменты: проверка кэфа, банкролл, сигнал 85', панель CLV, разборы */
+.tools-input {
+    background: var(--bg-input, var(--bg-card)); color: var(--text-primary);
+    border: 1px solid var(--border-color); border-radius: 10px;
+    padding: 9px 10px; font-size: 13px; font-family: inherit; box-sizing: border-box;
+}
+.tools-input:focus { outline: none; border-color: var(--border-hover); }
+.tools-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tools-chip {
+    border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-secondary);
+    border-radius: 999px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.tools-chip.on { border-color: var(--emerald-400); color: var(--emerald-400); background: rgba(52, 211, 153, 0.12); }
+.tools-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tools-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-tertiary); }
+.tools-grid .tools-input { width: 100%; }
+.tools-verdict { border-radius: 12px; padding: 10px 12px; border: 1px solid var(--border-color); }
+.tools-verdict.bet { border-color: rgba(52, 211, 153, 0.5); background: rgba(52, 211, 153, 0.08); }
+.tools-verdict.thin { border-color: rgba(251, 191, 36, 0.5); background: rgba(251, 191, 36, 0.08); }
+.tools-verdict.no { border-color: rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.08); }
+.tools-verdict .head { font-weight: 800; font-size: 14px; margin-bottom: 6px; }
+.tools-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tools-stats > div {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    border: 1px solid var(--border-color); border-radius: 10px; padding: 8px 4px;
+}
+.tools-stats b { font-size: 15px; }
+.tools-stats span { font-size: 9px; color: var(--text-tertiary); text-align: center; }
+.tools-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tools-table th { font-size: 10px; color: var(--text-tertiary); text-align: left; font-weight: 600; padding: 4px; }
+.tools-table td { padding: 6px 4px; border-top: 1px solid var(--border-color); }
+.review-item { white-space: pre-wrap; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.review-item.collapsed { max-height: 120px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.l85-item { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; margin-bottom: 8px; font-size: 12px; }
+.l85-item.value { border-color: rgba(251, 191, 36, 0.6); }

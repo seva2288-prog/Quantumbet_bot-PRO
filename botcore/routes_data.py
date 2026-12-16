@@ -198,6 +198,8 @@ def api_admin_notify():
         return jsonify({'status': 'error', 'error': 'text пустой'}), 400
     if len(text) > 20000:
         return jsonify({'status': 'error', 'error': 'text длиннее 20000 символов'}), 400
+    from botcore import app_tools
+    app_tools.add_review(text, kind=str(body.get('kind') or 'claude')[:20], title=body.get('title') or '')
     ok, err = ops_digest.send_admin_message(text, html=bool(body.get('html')))
     if not ok:
         logger.warning(f"admin notify: {err}")
