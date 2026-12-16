@@ -183,6 +183,13 @@ def _persist_lm_picks(picks):
         p.pop('_preloaded_odds', None)
         p.pop('_preloaded_preds', None)
 
+    try:
+        from botcore import clv_tracker
+        for p in picks:
+            clv_tracker.record_pick(p, source=p.get('source') or 'line_movement')
+    except Exception as e:
+        logger.error(f"CLV-учёт LM: {e}")
+
     with cache_lock:
         cache = storage.load_cache()
         cache['top_matches'] = picks

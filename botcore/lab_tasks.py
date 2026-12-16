@@ -267,6 +267,7 @@ def register_bot_commands():
             {"command": "live", "description": "⚡ Live матчи"},
             {"command": "strategies", "description": "📈 Стратегии"},
             {"command": "clv_strategies", "description": "📊 CLV по стратегиям"},
+            {"command": "clv_report", "description": "📊 Отчёт CLV против Pinnacle"},
             {"command": "calibration", "description": "📊 Калибровка"},
             {"command": "status", "description": "🤖 Статус"},
         ]

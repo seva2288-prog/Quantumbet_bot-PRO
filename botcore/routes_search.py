@@ -539,6 +539,19 @@ def webhook():
                     msg += f"📊 CLV: <b>{st.get('avg_clv', 0):+.2f}%</b> ({st.get('clv_count', 0)} шт.)\n"
                 send_telegram(msg)
 
+            elif text == '/clv_report' or text.startswith('/clv_report '):
+                from botcore import clv_tracker
+                try:
+                    days = int(text.split()[1]) if len(text.split()) > 1 else 7
+                except ValueError:
+                    days = 7
+                days = max(1, min(days, 365))
+                try:
+                    clv_tracker.settle_results()
+                except Exception as e:
+                    logger.error(f"clv_report settle: {e}")
+                send_telegram(clv_tracker.build_report(days))
+
             elif text == '/clv':
                 updated = autobet_manager.compute_clv_for_settled()
                 st = autobet_manager.get_state()

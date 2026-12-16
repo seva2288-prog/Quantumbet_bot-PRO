@@ -59,6 +59,7 @@ __all__ = [
     'schedule_notifications',
     'schedule_performance_report',
     'schedule_autobet',
+    'schedule_clv_tracker',
     'MAX_BACKUPS',
     'cleanup_old_backups',
     'cleanup_old_data',
@@ -102,7 +103,9 @@ def auto_update_results():
 # ============================================================
 # SCHEDULER HELPERS
 # ============================================================
-_PAUSE_ALLOWED_JOBS = ('daily_backup', 'cleanup_odds', 'daily_report')
+# CLV-учёт работает и на паузе: иначе у уже выданных ставок пропадёт закрывающая линия
+_PAUSE_ALLOWED_JOBS = ('daily_backup', 'cleanup_odds', 'daily_report',
+                       'clv_close', 'clv_settle', 'clv_weekly_report')
 
 
 def safe_job(func, name):
@@ -219,6 +222,36 @@ def schedule_autobet():
         misfire_grace_time=60, coalesce=True
     )
     scheduler.start()
+
+
+def schedule_clv_tracker():
+    """CLV: закрывающая линия каждые 10 минут, результаты раз в час, отчёт по понедельникам."""
+    if not getattr(Config, 'CLV_TRACKER_ENABLED', True):
+        return
+    from botcore import clv_tracker
+    scheduler = BackgroundScheduler(timezone='Europe/Moscow')
+    scheduler.add_job(
+        func=safe_job(clv_tracker.capture_closing, "clv_close"),
+        trigger='interval', minutes=10, id='clv_close',
+        replace_existing=True, max_instances=1,
+        misfire_grace_time=120, coalesce=True
+    )
+    scheduler.add_job(
+        func=safe_job(clv_tracker.settle_results, "clv_settle"),
+        trigger='interval', minutes=60, id='clv_settle',
+        replace_existing=True, max_instances=1,
+        misfire_grace_time=300, coalesce=True
+    )
+    scheduler.add_job(
+        func=safe_job(clv_tracker.send_weekly_report, "clv_weekly_report"),
+        trigger='cron',
+        day_of_week=getattr(Config, 'CLV_REPORT_DAY', 'mon'),
+        hour=getattr(Config, 'CLV_REPORT_HOUR', 10), minute=0,
+        id='clv_weekly_report', replace_existing=True,
+        misfire_grace_time=6 * 3600, coalesce=True
+    )
+    scheduler.start()
+    logger.info("📊 CLV-учёт: закрытие каждые 10 мин, отчёт по понедельникам")
 
 
 MAX_BACKUPS = 1
