@@ -276,7 +276,7 @@ def api_autobets_state():
 def api_autobets_history():
     try:
         limit = int(request.args.get('limit', 100))
-        return jsonify(lm_filter(storage.autobet_get_history(1000))[:limit])
+        return jsonify(app_filter(storage.autobet_get_history(1000))[:limit])
     except Exception as e:
         return jsonify([])
 

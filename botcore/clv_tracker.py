@@ -184,6 +184,29 @@ def record_pick(match, source=None, best_bet=None, now=None):
         return False
 
 
+def clv_by_fixture(fixture_ids):
+    """{fixture_id: {'clv', 'close_odds', 'close_source', 'close_final', 'odds_taken'}} для карточек приложения.
+    Если по матчу несколько записей — берём ту, где CLV уже посчитан."""
+    fids = sorted({int(f) for f in (fixture_ids or []) if str(f).isdigit()})
+    if not fids:
+        return {}
+    out = {}
+    try:
+        with _conn() as c:
+            for i in range(0, len(fids), 500):
+                chunk = fids[i:i + 500]
+                rows = c.execute(
+                    "SELECT fixture_id, clv, close_odds, close_source, close_final, odds_taken"
+                    f" FROM clv_picks WHERE fixture_id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
+                for r in rows:
+                    cur = out.get(r['fixture_id'])
+                    if cur is None or (cur['clv'] is None and r['clv'] is not None):
+                        out[r['fixture_id']] = {k: r[k] for k in r.keys() if k != 'fixture_id'}
+    except Exception as e:
+        logger.error(f"clv_by_fixture: {e}")
+    return out
+
+
 # ------------------------------------------------------------
 # 2. закрывающая линия
 # ------------------------------------------------------------

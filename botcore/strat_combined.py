@@ -179,6 +179,7 @@ def find_market_picks(matches, exclude=()):
         logger.info("⏭️ Рыночные стратегии пропущены: MARKET_ANCHOR_ENABLED выключен")
         return []
     allowed = {int(x) for x in (getattr(Config, 'MARKET_LEAGUE_IDS', None) or [])}
+    league_of = {((m or {}).get('fixture') or {}).get('id'): _league_id(m) for m in (matches or [])}
     if allowed:
         matches = [m for m in (matches or []) if _league_id(m) in allowed]
     logger.info(f"🎯 Рыночные стратегии: {len(matches or [])} матчей в лигах рынка")
@@ -204,6 +205,8 @@ def find_market_picks(matches, exclude=()):
     picks = sorted(best.values(), key=lambda m: m['best_bet'].get('ev', 0), reverse=True)
     limit = getattr(Config, 'MARKET_MAX_PICKS', 10)
     for m in picks:
+        if m.get('league_id') in (None, '') and league_of.get(m.get('fixture_id')):
+            m['league_id'] = league_of[m.get('fixture_id')]   # приложение фильтрует ставки по ID лиги
         m.pop('_preloaded_odds', None)
         m.pop('_preloaded_preds', None)
     logger.info(f"🎯 Рыночные стратегии: {len(found)} кандидатов, {len(best)} матчей, взято {min(limit, len(picks))}")

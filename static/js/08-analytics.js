@@ -171,6 +171,7 @@ function renderStrategyBars(history) {
         '70%+': { wins: 0, losses: 0, profit: 0, stake: 0, label: '70%+ матчи' },
         'X2': { wins: 0, losses: 0, profit: 0, stake: 0, label: 'X2 Стратегия' },
         'ТМ 2.5': { wins: 0, losses: 0, profit: 0, stake: 0, label: 'ТМ 2.5' },
+        'VALUE': { wins: 0, losses: 0, profit: 0, stake: 0, label: '💎 VALUE' },
         'LINE MOVEMENT': { wins: 0, losses: 0, profit: 0, stake: 0, label: '📈 LINE MOVEMENT' },
         'Другое': { wins: 0, losses: 0, profit: 0, stake: 0, label: 'Другое' }
     };
@@ -179,7 +180,11 @@ function renderStrategyBars(history) {
         let key = 'Другое';
         const bet = (b.bet || '').toLowerCase();
         const src = (b.source || '').toLowerCase();
-        if (src === 'line_movement' || bet.includes('📈') || bet.includes('line movement')) key = 'LINE MOVEMENT';
+        // сначала по источнику сигнала (рыночные стратегии ставят и ТБ, и исходы)
+        const bySource = { line_movement: 'LINE MOVEMENT', '70_percent': '70%+', value: 'VALUE',
+                           tm25_premium: 'ТМ 2.5', tm25_standard: 'ТМ 2.5', x2: 'X2' };
+        if (bySource[src]) key = bySource[src];
+        else if (src === 'line_movement' || bet.includes('📈') || bet.includes('line movement')) key = 'LINE MOVEMENT';
         else if (bet.includes('x2')) key = 'X2';
         else if (bet.includes('тм') || bet.includes('under')) key = 'ТМ 2.5';
         else if (bet.includes('1x') || bet.includes('п1') || bet.includes('п2')) key = '70%+';

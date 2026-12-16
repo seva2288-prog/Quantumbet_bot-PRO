@@ -51,6 +51,9 @@ __all__ = [
     '_LM_API_NAMES',
     '_lm_known_fixture_ids',
     'is_lm_item',
+    'is_app_item',
+    'app_filter',
+    '_app_league_ids',
     'lm_filter',
     '_lm_snapshots_since',
     '_stats_from_history',
@@ -96,13 +99,12 @@ def _lm_known_fixture_ids():
     return _LM_FIX_CACHE['ids']
 
 
-def is_lm_item(rec):
-    """Запись (матч/ставка/снимок/кандидат) относится к лигам Line Movement?
+def _item_in_leagues(rec, ids, known_fids=()):
+    """Запись (матч/ставка/снимок/кандидат) относится к лигам ids?
     1) есть league_id -> строго по ID; 2) матч известен по снимкам LM-лиг;
     3) старые записи без ID -> по названию лиги (+страна, если указана)."""
     if not isinstance(rec, dict):
         return True
-    ids = set(_lm_league_ids())
     lid = rec.get('league_id')
     if lid not in (None, ''):
         try:
@@ -110,7 +112,7 @@ def is_lm_item(rec):
         except Exception:
             return False
     fid = rec.get('fixture_id')
-    if fid and fid in _lm_known_fixture_ids():
+    if fid and fid in known_fids:
         return True
     countries = {Config.LEAGUE_COUNTRY.get(l, ('', ''))[0] for l in ids} - {''}
     country = str(rec.get('country') or '').strip()
@@ -125,8 +127,33 @@ def is_lm_item(rec):
     return name == 'super league' and country in countries
 
 
+def is_lm_item(rec):
+    """Запись относится к лигам Line Movement (7 лиг)?"""
+    if not isinstance(rec, dict):
+        return True
+    return _item_in_leagues(rec, set(_lm_league_ids()), _lm_known_fixture_ids())
+
+
 def lm_filter(items):
     return [x for x in (items or []) if is_lm_item(x)]
+
+
+def _app_league_ids():
+    """Лиги, ставки которых показывает приложение: Line Movement + рыночные стратегии."""
+    market = getattr(Config, 'MARKET_LEAGUE_IDS', None) or getattr(Config, 'LEAGUES', None) or []
+    return sorted(set(_lm_league_ids()) | {int(x) for x in market})
+
+
+def is_app_item(rec):
+    """Запись из лиг, которые бот реально ставит (LM + рыночные стратегии)?"""
+    if not isinstance(rec, dict):
+        return True
+    return _item_in_leagues(rec, set(_app_league_ids()), _lm_known_fixture_ids())
+
+
+def app_filter(items):
+    """Фильтр для вкладок со ставками: все лиги бота, а не только 7 лиг LM."""
+    return [x for x in (items or []) if is_app_item(x)]
 
 
 def _lm_snapshots_since(cutoff):
@@ -235,6 +262,11 @@ def _persist_lm_picks(picks):
             'source': md.get('source') or 'line_movement',
             'weather_reason': md.get('weather_reason', ''),
             'llm_reason': bb.get('llm_reason', ''),
+            # рыночный режим: вероятность из линии Pinnacle без маржи (карточка в приложении)
+            'market_anchored': bool(bb.get('market_anchored')),
+            'prob_source': bb.get('prob_source', ''),
+            'fair_odds': bb.get('fair_odds'),
+            'model_prob': bb.get('model_prob'),
             'steam_move': (md.get('source') or 'line_movement') == 'line_movement',
             'clv_adjusted': True, 'score': 0,
         })

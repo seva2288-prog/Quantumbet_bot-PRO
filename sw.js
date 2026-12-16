@@ -1,7 +1,7 @@
 // sw.js — Service Worker для PWA
-// Quantum Bet Tracker v16
+// Quantum Bet Tracker v17
 
-const CACHE_VERSION = 'v16';
+const CACHE_VERSION = 'v17';
 const CACHE_NAME = `quantum-bet-tracker-${CACHE_VERSION}`;
 const STATIC_CACHE_NAME = `quantum-bet-tracker-static-${CACHE_VERSION}`;
 
@@ -11,7 +11,8 @@ const STATIC_CACHE_NAME = `quantum-bet-tracker-static-${CACHE_VERSION}`;
 const STATIC_ASSETS = [
   '/',
   '/static/IMG_2820.jpeg',
-  '/static/manifest.json'
+  '/manifest.json',
+  '/static/icons/icon-192x192.png'
 ];
 
 // CDN ресурсы
