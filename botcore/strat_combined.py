@@ -54,6 +54,7 @@ __all__ = [
     'get_score_threshold',
     'get_score_weights',
     'find_top_matches_with_tm25',
+    'find_market_picks',
     'update_pending_bets',
 ]
 
@@ -121,7 +122,7 @@ def get_score_weights(source='70_percent'):
 @timing_decorator()
 def find_top_matches_with_tm25(matches):
     logger.info("=" * 60)
-    logger.info("🎯 ЕДИНСТВЕННАЯ СТРАТЕГИЯ: LINE MOVEMENT (Steam Move)")
+    logger.info("🎯 СТРАТЕГИИ: LINE MOVEMENT + рыночные (value, ТМ 2.5, top)")
     logger.info("=" * 60)
 
     # 1. Запускаем ТОЛЬКО поиск движения линии
@@ -146,110 +147,56 @@ def find_top_matches_with_tm25(matches):
         logger.error(f"❌ LINE MOVEMENT упал: {e}")
         lm_matches = []
 
-    # ★ Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала) + автоставки.
-    #   Раньше всё это стояло ПОСЛЕ return и никогда не выполнялось.
+    # 2. Рыночные стратегии: вероятность из линии Pinnacle без маржи, кэф — лучший реальный
+    #    (botcore/market.py). Раньше они были написаны, но из /update не вызывались.
+    market_picks = find_market_picks(matches, exclude=lm_matches)
+
+    picks = list(lm_matches) + market_picks
+
+    # 3. Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала)
+    #    + сигнал в Telegram + автоставки + учёт CLV.
     try:
-        lm_matches = _persist_lm_picks(lm_matches)
+        picks = _persist_lm_picks(picks)
     except Exception as e:
-        logger.error(f"❌ Сохранение LM-сигналов: {e}")
+        logger.error(f"❌ Сохранение сигналов: {e}")
 
-    return lm_matches
+    return picks
 
-    # 2. Собираем всё в один список (у нас теперь только он)
-    combined = []
-    keys = set()
 
-    for m in lm_matches:
-        key = f"{m['home']}_{m['away']}"
-        if key not in keys:
-            combined.append(m)
-            keys.add(key)
-
-    # Сортируем по силе движения (чем сильнее упал кэф, тем выше)
-    def _sort_key(m):
-        return abs(m['best_bet'].get('movement_pct', 0))
-    
-    combined.sort(key=_sort_key, reverse=True)
-
-    if not combined:
-        logger.info("⚠️ Нет сигналов Line Movement")
+def find_market_picks(matches, exclude=()):
+    """top + value + ТМ 2.5 в рыночном режиме; по матчу одна ставка с наибольшим перевесом."""
+    if not getattr(Config, 'MARKET_STRATEGIES_ENABLED', True):
         return []
+    if not getattr(Config, 'MARKET_ANCHOR_ENABLED', False):
+        # без привязки к рынку стратегии ставят по шаблонным кэфам (минус на бэктесте)
+        logger.info("⏭️ Рыночные стратегии пропущены: MARKET_ANCHOR_ENABLED выключен")
+        return []
+    found = []
+    for name, fn in (('value', find_value_matches),
+                     ('ТМ 2.5', find_tm25_matches),
+                     ('top', find_top_matches)):
+        try:
+            res = fn(matches) or []
+            logger.info(f"🎯 [{name}] кандидатов: {len(res)}")
+            found.extend(m for m in res if (m.get('best_bet') or {}).get('market_anchored'))
+        except Exception as e:
+            logger.exception(f"❌ Стратегия {name} упала: {e}")
 
-    # 3. Обновляем кэфы (делаем один запрос на все найденные матчи)
-    logger.info(f"📡 Обновление кэфов для {len(combined)} сигналов...")
-    combined = update_odds_for_matches(combined)
-
-    # 4. Финальная фильтрация перед сохранением
-    filtered = []
-    for m in combined:
-        bb = m.get('best_bet', {})
-        # Оставляем только те, где кэф реально обновился (чтобы не ставить по шаблону)
-        if bb.get('odds_updated'):
-            m.pop('_preloaded_odds', None)
-            m.pop('_preloaded_preds', None)
-            filtered.append(m)
-
-    logger.info(f"📊 Итоговых сигналов: {len(filtered)}")
-
-   # 5. Сохраняем в кэш
-    try:
-        cache = storage.load_cache()
-        cache['top_matches'] = filtered
-        cache['all_analyzed'] = filtered
-        storage.save_cache(cache)
-        
-        # Делаем снимки сразу после сохранения в кэш
-        logger.info("📸 [CACHE-FIX] Кэш сохранен. Делаем снимки для найденных матчей...")
-        snapshot_odds_for_upcoming()
-    except Exception as e:
-        logger.error(f"❌ [CACHE-FIX] Ошибка снимков: {e}")
-
-    # 6. Добавляем в историю (в БД)
-    history = storage.load_history()
-    today_str = (datetime.now() + timedelta(hours=TIMEZONE_OFFSET)).strftime('%Y-%m-%d')
-    existing = {(h.get('home'), h.get('away'), h.get('date', '').split()[0]) for h in history}
-    added = 0
-    for md in filtered:
-        bb = md.get('best_bet', {})
-        key = (md.get('home'), md.get('away'), today_str)
-        if key in existing: continue
-        existing.add(key)
-        
-        history.append({
-            'home': md.get('home'), 'away': md.get('away'),
-            'league': md.get('league'),
-            'bet': bb.get('label', '—'),
-            'odds': bb.get('odds', 0),
-            'stake': bb.get('stake', 0),
-            'ev': bb.get('ev', 0), 'prob': bb.get('prob', 0),
-            'result': 'pending', 'profit': 0,
-            'date': (datetime.now() + timedelta(hours=TIMEZONE_OFFSET)).strftime('%Y-%m-%d %H:%M'),
-            'match_time': md.get('match_time', ''),
-            'fixture_id': md.get('fixture_id'),
-            'bookmaker': bb.get('bookmaker', '—'),
-            'engine': 'line_movement',
-            'weather_reason': '',
-            'source': 'line_movement',
-            'llm_reason': '',
-            'steam_move': True,
-            'clv_adjusted': True,
-            'score': 0,
-        })
-        added += 1
-    
-    if added > 0:
-        storage.save_history(history)
-        logger.info(f"📝 Добавлено в историю: {added}")
-
-    # 7. Автоставки
-    try:
-        placed = autobet_manager.place_bets_from_cache()
-        if placed > 0:
-            logger.info(f"💸 Автоставок размещено: {placed}")
-    except Exception as e:
-        logger.error(f"Ошибка автоставок: {e}")
-
-    return filtered
+    taken = {m.get('fixture_id') for m in exclude if m.get('fixture_id')}
+    best = {}
+    for m in found:
+        fid = m.get('fixture_id')
+        if not fid or fid in taken:
+            continue
+        if fid not in best or m['best_bet'].get('ev', 0) > best[fid]['best_bet'].get('ev', 0):
+            best[fid] = m
+    picks = sorted(best.values(), key=lambda m: m['best_bet'].get('ev', 0), reverse=True)
+    limit = getattr(Config, 'MARKET_MAX_PICKS', 10)
+    for m in picks:
+        m.pop('_preloaded_odds', None)
+        m.pop('_preloaded_preds', None)
+    logger.info(f"🎯 Рыночные стратегии: {len(found)} кандидатов, {len(best)} матчей, взято {min(limit, len(picks))}")
+    return picks[:limit]
 
 
 # ============================================================

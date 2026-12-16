@@ -495,7 +495,11 @@ class FootballAPI:
         try:
             data = self._make_request('/odds', {'fixture': fixture_id})
             if data and 'response' in data:
-                result = self._extract_best_odds(data['response'])
+                # response — список матчей, у каждого свой список bookmakers
+                books = []
+                for item in data['response'] or []:
+                    books.extend(item.get('bookmakers') or [])
+                result = self._extract_best_odds(books)
                 if result.get('best_odds', 0) > 0:
                     self.cache.set(cache_key, result)
                     return result
@@ -505,34 +509,17 @@ class FootballAPI:
 
     @timing_decorator()
     def get_odds_batch_for_league(self, league_id, date):
+        """Кэфы всех матчей лиги на дату (с пагинацией: /odds отдаёт ~10 матчей на страницу)."""
         cache_key = f"odds_batch_{league_id}_{date}"
         cached = self.cache.get(cache_key, data_type='odds')
         if cached is not None:
             return cached
         try:
-            data = self._make_request('/odds', {
-                'league': league_id,
-                'season': Config.USE_SEASON,
-                'date': date,
-            })
-            if not data or 'response' not in data:
-                return {}
-            
-           # ★ ДОБАВЛЕНО ДЛЯ ОТЛАДКИ:
-            if len(data['response']) == 0:
+            result = self.get_odds_fresh_for_league(league_id, date)
+            if not result:
                 logger.warning(f"⚠️ API вернул 0 кэфов для лиги {league_id} на {date}")
             else:
-                logger.info(f"✅ API вернул {len(data['response'])} матчей с кэфами для лиги {league_id} на {date}")
-            # ★ КОНЕЦ ОТЛАДКИ
-
-            result = {}
-            for item in data['response']:
-                fid = item.get('fixture', {}).get('id')
-                if not fid:
-                    continue
-                bookmakers = item.get('bookmakers', [])
-                if bookmakers:
-                    result[fid] = self._extract_best_odds(bookmakers)
+                logger.info(f"✅ API вернул {len(result)} матчей с кэфами для лиги {league_id} на {date}")
             self.cache.set(cache_key, result)
             return result
         except Exception as e:
