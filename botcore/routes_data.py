@@ -211,6 +211,19 @@ def api_admin_apifootball():
     return jsonify(data)
 
 
+@app.route('/api/admin/late85', methods=['GET'])
+def api_admin_late85():
+    """Бумажный трекинг «гол после 85'»: лайв-кэфы против исходов (нужен X-Admin-Token)."""
+    from botcore import late85
+    try:
+        days = max(1, min(int(request.args.get('days', 30)), 365))
+    except ValueError:
+        days = 30
+    rep = late85.build_report(days)
+    rep['text'] = late85.format_report(rep)
+    return jsonify(rep)
+
+
 @app.route('/api/matches_log', methods=['GET'])
 def api_matches_log():
     try:
