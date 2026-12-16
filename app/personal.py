@@ -169,7 +169,7 @@ def build_personal_report() -> str:
 
 
 def get_personal_recommendations() -> str:
-    """Рекомендации на основе истории (через DeepSeek)."""
+    """Рекомендации на основе истории (через LLM: DeepSeek или Claude)."""
     data = analyze_history()
     
     if 'error' in data:
@@ -178,8 +178,8 @@ def get_personal_recommendations() -> str:
     leagues = data.get('leagues', [])
     types = data.get('bet_types', [])
     
-    # Формируем промпт для DeepSeek
-    from app.llm import _get_client
+    # Формируем промпт для LLM
+    from app.llm import _chat_text
     from app.config import Config
     
     if not Config.LLM_ENABLED:
@@ -218,17 +218,15 @@ ROI: {data['roi']}%
 Отвечай кратко, 5-10 строк. Без JSON, просто текст."""
 
     try:
-        client = _get_client()
-        response = client.chat.completions.create(
-            model=Config.LLM_MODEL,
-            messages=[{"role": "user", "content": prompt}],
+        return _chat_text(
+            "Ты — аналитик ставок. Отвечай кратко, по-русски.",
+            prompt,
             temperature=0.3,
             max_tokens=500,
         )
-        return response.choices[0].message.content.strip()
     except Exception as e:
         logger.error(f"Ошибка рекомендаций: {e}")
-        return f"⚠️ Ошибка DeepSeek: {e}"
+        return f"⚠️ Ошибка LLM ({Config.LLM_PROVIDER}): {e}"
 
 
 def schedule_weekly_personal_report():
