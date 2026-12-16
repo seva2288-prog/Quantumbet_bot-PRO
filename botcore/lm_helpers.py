@@ -207,6 +207,7 @@ _SIGNAL_TITLES = {
     'tm25_premium': '🔥 <b>СИГНАЛ ТМ 2.5 PREMIUM</b> (рынок)',
     'tm25_standard': '⭐ <b>СИГНАЛ ТМ 2.5</b> (рынок)',
     '70_percent': '🎯 <b>СИГНАЛ Top</b> (рынок)',
+    'probable': '🎲 <b>СИГНАЛ Вероятный исход</b> (p ≥ 60%, кэф выше честного)',
 }
 
 
@@ -269,6 +270,7 @@ def _persist_lm_picks(picks):
             'model_prob': bb.get('model_prob'),
             'steam_move': (md.get('source') or 'line_movement') == 'line_movement',
             'clv_adjusted': True, 'score': 0,
+            'probable': md.get('probable'),
         })
         added += 1
         new_picks.append(md)
@@ -288,6 +290,9 @@ def _persist_lm_picks(picks):
                        f"📈 EV: {bb.get('ev', 0)}% | Prob: {bb.get('prob', 0)}%\n"
                        f"🏦 {_html.escape(str(bb.get('bookmaker', '—')))}\n"
                        f"🕒 Начало: {md.get('match_time', '—')} (МСК)")
+                if md.get('probable'):
+                    from botcore.probable import format_outcome_lines
+                    txt += "\n\n🎲 <b>Вероятные исходы</b>\n" + format_outcome_lines(md['probable'])
                 send_telegram(txt)
             except Exception as e:
                 logger.error(f"LM telegram signal: {e}")

@@ -32,7 +32,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/own-theme.css') }}?v=20">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=25">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=26">
 </head>
 <body class="own-ui on-dashboard">
 
@@ -1367,12 +1367,14 @@
         <div class="card">
             <div class="card-header"><h2>🧮 Проверка кэфа</h2></div>
             <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:10px;">
-                Выберите матч и исход, введите кэф своей конторы. Бот сравнит его с честной ценой
+                Выберите матч: бот покажет самые вероятные исходы и отметит ✅ те, где кэф выше честного.
+                Нажмите на исход и введите кэф своей конторы: бот сравнит его с честной ценой
                 (Pinnacle без маржи) и посчитает ставку по Келли от вашего банка.
             </div>
-            <select id="ocFixture" class="tools-input" style="width:100%;margin-bottom:8px;">
+            <select id="ocFixture" class="tools-input" style="width:100%;margin-bottom:8px;" onchange="loadProbable()">
                 <option value="">Загрузка матчей…</option>
             </select>
+            <div id="ocProbable" style="margin-bottom:8px;"></div>
             <div id="ocSelections" class="tools-chips" style="margin-bottom:8px;"></div>
             <div style="display:flex;gap:8px;">
                 <input id="ocOdds" class="tools-input" type="text" inputmode="decimal" placeholder="Кэф, например 2.15" style="flex:1;">
@@ -2094,16 +2096,16 @@
 <script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/05-cards.js') }}?v=24"></script>
+<script src="{{ url_for('static', filename='js/05-cards.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/06-matches.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=24"></script>
+<script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=25"></script>
+<script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/09-x2.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/10-autobets-simulator.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/11-lab.js') }}?v=24"></script>
+<script src="{{ url_for('static', filename='js/11-lab.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/12-settings-pwa.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/13-anomalies-init.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/14-today-calendar.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=24"></script>
+<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=25"></script>
 </body>
 </html>   

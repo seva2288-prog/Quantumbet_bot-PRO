@@ -805,6 +805,7 @@ function renderCalibration(data) {
                 'tm25_premium': '🔥 ТМ 2.5 PREMIUM',
                 'tm25_standard': '⭐ ТМ 2.5',
                 'line_movement': '📈 LINE MOVEMENT',
+                'probable': '🎲 Вероятный',
             };
             const label = labelMap[s.source] || s.source;
 

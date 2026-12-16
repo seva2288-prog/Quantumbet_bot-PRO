@@ -90,7 +90,9 @@ function renderBetCard(m, isActive = false) {
            </div>`
         : '';
 
-    const marketHtml = renderMarketInfo(best, m);
+    const marketHtml = renderMarketInfo(best, m) + (Array.isArray(m.probable) && m.probable.length && typeof probableRowsHtml === 'function'
+        ? `<div style="margin-top:6px;"><div style="font-size:10px;font-weight:800;color:var(--text-secondary);margin-bottom:2px;">🎲 Вероятные исходы</div>${probableRowsHtml(m.probable, false)}</div>`
+        : '');
     const marketBadge = best.market_anchored
         ? `<span class="bet-badge" title="Вероятность из линии Pinnacle без маржи" style="background:rgba(56,189,248,0.15);color:#38bdf8;border:1px solid rgba(56,189,248,0.3);">🏦 Рынок</span>`
         : '';

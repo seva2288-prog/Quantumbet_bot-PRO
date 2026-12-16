@@ -6,7 +6,7 @@ from flask import jsonify, request
 from botcore import app_tools
 from botcore.common import app, logger
 
-__all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_bankroll', 'api_clv_weekly',
+__all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
            'api_reviews', 'api_late85_signals']
 
 
@@ -36,6 +36,21 @@ def api_odds_check():
         res = app_tools.odds_check(int(fid), src.get('selection', ''), src.get('odds'))
     except Exception as e:
         logger.exception(f"odds_check: {e}")
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+    if 'error' in res:
+        return jsonify({'status': 'error', **res}), 400
+    return jsonify({'status': 'ok', **res})
+
+
+@app.route('/api/probable', methods=['GET'])
+def api_probable():
+    fid = request.args.get('fixture_id')
+    if not str(fid or '').isdigit():
+        return jsonify({'status': 'error', 'error': 'выберите матч'}), 400
+    try:
+        res = app_tools.probable_for_fixture(int(fid))
+    except Exception as e:
+        logger.exception(f"probable: {e}")
         return jsonify({'status': 'error', 'error': str(e)}), 500
     if 'error' in res:
         return jsonify({'status': 'error', **res}), 400

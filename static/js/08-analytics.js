@@ -173,6 +173,7 @@ function renderStrategyBars(history) {
         'ТМ 2.5': { wins: 0, losses: 0, profit: 0, stake: 0, label: 'ТМ 2.5' },
         'VALUE': { wins: 0, losses: 0, profit: 0, stake: 0, label: '💎 VALUE' },
         'LINE MOVEMENT': { wins: 0, losses: 0, profit: 0, stake: 0, label: '📈 LINE MOVEMENT' },
+        'ВЕРОЯТНЫЕ': { wins: 0, losses: 0, profit: 0, stake: 0, label: '🎲 Вероятные исходы' },
         'Другое': { wins: 0, losses: 0, profit: 0, stake: 0, label: 'Другое' }
     };
     history.forEach(b => {
@@ -182,7 +183,8 @@ function renderStrategyBars(history) {
         const src = (b.source || '').toLowerCase();
         // сначала по источнику сигнала (рыночные стратегии ставят и ТБ, и исходы)
         const bySource = { line_movement: 'LINE MOVEMENT', '70_percent': '70%+', value: 'VALUE',
-                           tm25_premium: 'ТМ 2.5', tm25_standard: 'ТМ 2.5', x2: 'X2' };
+                           tm25_premium: 'ТМ 2.5', tm25_standard: 'ТМ 2.5', x2: 'X2',
+                           probable: 'ВЕРОЯТНЫЕ' };
         if (bySource[src]) key = bySource[src];
         else if (src === 'line_movement' || bet.includes('📈') || bet.includes('line movement')) key = 'LINE MOVEMENT';
         else if (bet.includes('x2')) key = 'X2';
@@ -625,6 +627,7 @@ function renderClvByStrategy(strategies, period) {
         'tm25_standard': '⭐ ТМ 2.5 STD',
         'line_movement': '📈 LINE MOVEMENT',
         'x2': '🔥 X2',
+        'probable': '🎲 Вероятный',
     };
 
     const statusMap = {

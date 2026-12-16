@@ -2,6 +2,7 @@
 # botcore/autobet.py — Автоставки (AutoBetManager) и расчёт результата ставки
 # (часть бывшего main.py; порядок модулей см. main.py)
 # ============================================================
+import re
 import sys
 import os
 import copy
@@ -456,6 +457,15 @@ autobet_manager = AutoBetManager()
 def determine_bet_result(bet_type, home_goals, away_goals):
     total = home_goals + away_goals
     bt = (bet_type or '').lower()
+    # тоталы с любой линией (ТБ 1.5, ТМ 3.5, …); «ТБ 2.5» обрабатывается так же
+    m = re.match(r'\s*(тб|тм)\s*(\d+(?:\.\d+)?)', bt)
+    if m:
+        line = float(m.group(2))
+        if m.group(1) == 'тб':
+            return 'win' if total > line else ('push' if total == line else 'loss')
+        return 'win' if total < line else ('push' if total == line else 'loss')
+    if bt.strip() == '12' or bt.startswith('12 '):
+        return 'win' if home_goals != away_goals else 'loss'
     if 'п1' in bt or bt == '1':
         return 'win' if home_goals > away_goals else ('push' if home_goals == away_goals else 'loss')
     if 'п2' in bt or bt == '2':

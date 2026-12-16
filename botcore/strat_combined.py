@@ -55,6 +55,7 @@ __all__ = [
     'get_score_weights',
     'find_top_matches_with_tm25',
     'find_market_picks',
+    'find_probable_picks',
     'update_pending_bets',
 ]
 
@@ -151,9 +152,17 @@ def find_top_matches_with_tm25(matches):
     #    (botcore/market.py). Раньше они были написаны, но из /update не вызывались.
     market_picks = find_market_picks(matches, exclude=lm_matches)
 
-    picks = list(lm_matches) + market_picks
+    # 3. «Вероятные исходы»: самый вероятный исход матча (p ≥ 60%) с кэфом выше честного
+    #    (botcore/probable.py) — по матчам, где других сигналов нет.
+    try:
+        probable_picks = find_probable_picks(matches, exclude=list(lm_matches) + market_picks)
+    except Exception as e:
+        logger.exception(f"❌ Вероятные исходы упали: {e}")
+        probable_picks = []
 
-    # 3. Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала)
+    picks = list(lm_matches) + market_picks + probable_picks
+
+    # 4. Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала)
     #    + сигнал в Telegram + автоставки + учёт CLV.
     try:
         picks = _persist_lm_picks(picks)
@@ -211,6 +220,74 @@ def find_market_picks(matches, exclude=()):
         m.pop('_preloaded_preds', None)
     logger.info(f"🎯 Рыночные стратегии: {len(found)} кандидатов, {len(best)} матчей, взято {min(limit, len(picks))}")
     return picks[:limit]
+
+
+def find_probable_picks(matches, exclude=(), get_odds=None):
+    """
+    Стратегия «Вероятные исходы» (source='probable'): по каждому матчу лиг рынка —
+    самый вероятный исход с p ≥ PROBABLE_MIN_PROB и кэфом выше честного на MARKET_MIN_EDGE+.
+    К ставке прикладывается весь блок вероятных исходов (поле probable) для карточки.
+    """
+    if not getattr(Config, 'PROBABLE_BETS_ENABLED', True):
+        return []
+    from botcore import probable
+    get_odds = get_odds or football_api.get_match_odds
+    allowed = {int(x) for x in (getattr(Config, 'MARKET_LEAGUE_IDS', None) or [])}
+    taken = {m.get('fixture_id') for m in exclude or () if m.get('fixture_id')}
+    min_prob = float(getattr(Config, 'PROBABLE_MIN_PROB', 60)) / 100
+    min_edge = float(getattr(Config, 'MARKET_MIN_EDGE', 2.0)) / 100
+    max_edge = float(getattr(Config, 'MARKET_MAX_EDGE', 15.0)) / 100
+    top_n = int(getattr(Config, 'PROBABLE_TOP_N', 5))
+    try:
+        bank = storage.load_bank()
+    except Exception:
+        bank = 0
+    found, checked = [], 0
+    for match in matches or []:
+        fx = (match or {}).get('fixture') or {}
+        fid = fx.get('id')
+        lid = _league_id(match)
+        if not fid or fid in taken or (allowed and lid not in allowed):
+            continue
+        if ((fx.get('status') or {}).get('short') or 'NS') not in ('NS', 'TBD'):
+            continue
+        try:
+            fo = match.get('_preloaded_odds') or get_odds(fid)
+        except Exception as e:
+            logger.error(f"[probable] кэфы {fid}: {e}")
+            continue
+        if not fo:
+            continue
+        checked += 1
+        res = probable.probable_outcomes(fo, top_n=top_n, min_prob=min_prob,
+                                         min_edge=min_edge, max_edge=max_edge)
+        if not res['best']:
+            continue
+        teams = match.get('teams') or {}
+        lg = match.get('league') or {}
+        best_bet = probable.as_best_bet(res['best'])
+        try:
+            best_bet['stake'] = calculate_stake(bank=bank, prob_pct=best_bet['prob'], odds=best_bet['odds'])
+        except Exception:
+            best_bet['stake'] = 0
+        try:
+            country_name, country_flag = _get_country_flag(lid)
+        except Exception:
+            country_name, country_flag = lg.get('country', ''), ''
+        found.append({
+            'home': (teams.get('home') or {}).get('name', ''),
+            'away': (teams.get('away') or {}).get('name', ''),
+            'league': lg.get('name', ''), 'league_id': lid,
+            'country': country_name, 'country_flag': country_flag,
+            'fixture_id': fid, 'match_time': parse_match_time_to_msk(fx.get('date', '')),
+            'bets': [best_bet], 'best_bet': best_bet,
+            'probable': res['outcomes'],
+            'source': 'probable', 'weather_reason': '',
+        })
+    found.sort(key=lambda m: (m['best_bet']['prob'], m['best_bet']['ev']), reverse=True)
+    limit = int(getattr(Config, 'PROBABLE_MAX_PICKS', 10))
+    logger.info(f"🎲 Вероятные исходы: проверено {checked} матчей, ставок {len(found)}, взято {min(limit, len(found))}")
+    return found[:limit]
 
 
 # ============================================================
