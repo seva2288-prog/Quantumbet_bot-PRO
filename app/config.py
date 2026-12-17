@@ -103,6 +103,10 @@ class Config:
     # Бумажные стратегии (botcore/paper.py): ничьи Эредивизи и гранды Португалии дома
     # только пишутся в CLV-трекер (без сигналов и автоставок), отдельной строкой в отчёте.
     PAPER_STRATEGIES_ENABLED = os.getenv("PAPER_STRATEGIES_ENABLED", "true").lower() in ("1", "true", "yes")
+    # Бумажная стратегия «Составы» (botcore/lineups.py): за ~час до матча сравнивает старт с основой
+    # команды; при разнице ротации >= LINEUP_DELTA_MIN пишет ставку и её инверсию в CLV-трекер.
+    LINEUP_PAPER_ENABLED = os.getenv("LINEUP_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
+    LINEUP_DELTA_MIN = int(os.getenv("LINEUP_DELTA_MIN", "3"))
     MIN_ODDS = 1.40
     MAX_ODDS = 8.00
 

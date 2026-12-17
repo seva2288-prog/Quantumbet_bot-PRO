@@ -424,7 +424,9 @@ def build_report(days=7, now=None):
             _verdict(sa),
             ]
     if paper_all:
-        from botcore.paper import NAMES
+        from botcore.paper import NAMES as _pn
+        from botcore.lineups import NAMES as _ln
+        NAMES = {**_pn, **_ln}
         groups = {}
         for r in paper_all:
             groups.setdefault(r['source'], []).append(r)
