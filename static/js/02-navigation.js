@@ -8,7 +8,7 @@ function switchPage(page) {
     const navBtn = document.querySelector(`.nav-item[data-page="${page}"]`);
     if (navBtn) {
         navBtn.classList.add('active');
-    } else if (page === 'x2' || page === 'today' || page === 'autobets' || page === 'simulator' || page === 'settings' || page === 'analytics' || page === 'calibration' || page === 'daily' || page === 'traintest' || page === 'split3way' || page === 'tools' || page === 'clv' || page === 'reviews' || page === 'lab' || page === 'anomalies') {
+    } else if (page === 'x2' || page === 'today' || page === 'autobets' || page === 'simulator' || page === 'settings' || page === 'analytics' || page === 'calibration' || page === 'daily' || page === 'traintest' || page === 'split3way' || page === 'tools' || page === 'mybets' || page === 'paper' || page === 'clv' || page === 'reviews' || page === 'lab' || page === 'anomalies') {
         const navItems = document.querySelectorAll('.nav-item');
         const moreBtn = navItems[navItems.length - 1];
         if (moreBtn) moreBtn.classList.add('active');
@@ -57,6 +57,8 @@ function switchPage(page) {
     else if (page === 'daily') loadDailyStats();
     else if (page === 'tools') loadToolsPage();
     else if (page === 'clv') loadClvPanel();
+    else if (page === 'mybets') loadMyBetsPage();
+    else if (page === 'paper') loadPaperPage();
     else if (page === 'reviews') loadReviews();
     else if (page === 'traintest') { /* Форма статичная */ }
     else if (page === 'split3way') { /* Форма статичная */ }

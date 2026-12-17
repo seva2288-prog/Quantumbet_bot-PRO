@@ -87,6 +87,24 @@ _PARTIAL_MARKET_WORDS = ('half', 'тайм', 'corner', 'углов', 'card', 'к
 # id основных рынков API-Football (/odds/bets) -> каноническое название
 _MAIN_BET_IDS = {1: 'match winner', 12: 'double chance', 5: 'goals over/under', 8: 'both teams score'}
 
+# Азиатская фора (id 4): берём только линии ±0.5 — они равны П1/П2 (−0.5) и 1Х/Х2 (+0.5).
+# Ключи all_bookmakers: ah_h_m05 = хозяева −0.5, ah_h_p05 = хозяева +0.5, ah_a_m05 / ah_a_p05 — гости.
+_AH_BET_ID = 4
+_AH_KEYS = {('home', -0.5): 'ah_h_m05', ('home', 0.5): 'ah_h_p05',
+            ('away', -0.5): 'ah_a_m05', ('away', 0.5): 'ah_a_p05'}
+
+
+def _parse_ah_value(value):
+    """'Home -0.5' -> 'ah_h_m05'; другие линии и форматы -> None."""
+    parts = str(value or '').strip().lower().split()
+    if len(parts) != 2 or parts[0] not in ('home', 'away'):
+        return None
+    try:
+        line = float(parts[1])
+    except ValueError:
+        return None
+    return _AH_KEYS.get((parts[0], line))
+
 
 class FootballAPI:
     def __init__(self, api_key=None, base_url=None):
@@ -615,6 +633,13 @@ class FootballAPI:
                 # по названию раньше подмешивались «1x2 - 10 minutes» и т.п., и кэф П1
                 # у букмекера оказывался вдвое выше настоящего.
                 bid = bet.get('id')
+                if str(bid) == str(_AH_BET_ID) or (bid in (None, '') and bn == 'asian handicap'):
+                    for v in values:
+                        key = _parse_ah_value(v.get('value'))
+                        odd = _to_float(v.get('odd', 0))
+                        if key and odd > 1.0:
+                            bm_data[key] = max(bm_data.get(key, 0), odd)
+                    continue
                 if bid not in (None, ''):
                     try:
                         bid = int(bid)
@@ -692,7 +717,8 @@ class FootballAPI:
                             result['btts_no'] = max(result['btts_no'], odd)
                             bm_data['btts_no'] = max(bm_data['btts_no'], odd)
 
-            if any(bm_data.get(k, 0) > 0 for k in bm_data):
+            # контора только с азиатской форой в all_bookmakers не попадает: стратегии считают число контор
+            if any(v > 0 for k, v in bm_data.items() if not k.startswith('ah_')):
                 result['all_bookmakers'][bm_name] = bm_data
 
         if result['x2_odds'] == 0 and result['draw_odds'] > 0 and result['away_odds'] > 0:

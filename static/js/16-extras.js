@@ -1,0 +1,337 @@
+// ============================================================
+// МАТЧ: движение линии Pinnacle, лучший кэф по конторам, составы.
+// ЭКРАНЫ: «Мои ставки» и «Бумажные стратегии».
+// ============================================================
+const lineCharts = {};          // canvasId -> Chart
+const LINE_COLORS = { 'П1': '#34d399', 'Х': '#fbbf24', 'П2': '#60a5fa', 'ТБ 2.5': '#f472b6', 'ТМ 2.5': '#a78bfa' };
+
+function fmtOdds(v) { return v ? Number(v).toFixed(2) : '—'; }
+
+// ------------------------------------------------------------
+// Блоки матча (вкладка «Проверка кэфа» и карточка матча)
+// ------------------------------------------------------------
+function matchExtrasSkeleton(prefix) {
+    return `<div id="${prefix}Line" class="dm-detail"><div class="skeleton" style="height:60px;"></div></div>
+        <div id="${prefix}Best" class="dm-detail"><div class="skeleton" style="height:60px;"></div></div>
+        <div id="${prefix}Lineups" class="dm-detail"><div class="skeleton" style="height:40px;"></div></div>`;
+}
+
+function renderMatchExtras(fid, box, prefix) {
+    if (!box) return;
+    if (!fid) { box.innerHTML = ''; return; }
+    box.innerHTML = matchExtrasSkeleton(prefix);
+    loadLineHistory(fid, prefix + 'Line');
+    loadBestOdds(fid, prefix + 'Best');
+    loadLineups(fid, prefix + 'Lineups');
+}
+
+async function loadLineHistory(fid, boxId) {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    const d = await apiJson('/api/line/history?fixture_id=' + encodeURIComponent(fid) + '&t=' + Date.now());
+    const title = '<div class="dm-title">📉 Движение линии Pinnacle</div>';
+    if (d.status !== 'ok' || !d.available) {
+        box.innerHTML = title + `<div style="font-size:11px;color:var(--text-tertiary);">${escapeHtml(d.error || 'Замеров пока нет. Бот снимает линию Pinnacle каждые 20 минут по матчам на сегодня и завтра.')}</div>`;
+        return;
+    }
+    const thr = d.threshold || 10;
+    const chips = Object.entries(d.series).map(([k, s]) => {
+        const ch = s.change_pct;
+        const hot = ch <= -thr;
+        return `<span class="tools-chip" style="cursor:default;${hot ? 'border-color:var(--red-400);' : ''}">${escapeHtml(k)} ${fmtOdds(s.first)} → <b>${fmtOdds(s.last)}</b>
+            <i style="font-style:normal;color:${ch < 0 ? 'var(--red-400)' : ch > 0 ? 'var(--emerald-400)' : 'var(--text-tertiary)'};">${ch > 0 ? '+' : ''}${ch}%</i></span>`;
+    }).join('');
+    const canvasId = boxId + 'Chart';
+    box.innerHTML = title + `<div class="tools-chips" style="margin-bottom:6px;">${chips}</div>
+        <div class="chart-container" style="height:180px;"><canvas id="${canvasId}"></canvas></div>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">${d.labels.length} замеров с ${escapeHtml(d.labels[0])} МСК · начало ${escapeHtml(d.kickoff)} МСК.
+        Падение на ${thr}% от первого замера — пуш в Telegram. ТБ/ТМ включаются нажатием на легенду.</div>`;
+    if (lineCharts[canvasId]) { lineCharts[canvasId].destroy(); delete lineCharts[canvasId]; }
+    const ctx = document.getElementById(canvasId);
+    if (!ctx || typeof Chart === 'undefined') return;
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const textColor = isLight ? 'rgba(6, 78, 59, 0.6)' : 'rgba(236, 253, 245, 0.6)';
+    const gridColor = isLight ? 'rgba(6, 78, 59, 0.06)' : 'rgba(52, 211, 153, 0.05)';
+    lineCharts[canvasId] = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: d.labels,
+            datasets: Object.entries(d.series).map(([k, s]) => ({
+                label: k, data: s.values, borderColor: LINE_COLORS[k] || '#999', backgroundColor: LINE_COLORS[k] || '#999',
+                borderWidth: 2, pointRadius: d.labels.length > 30 ? 0 : 2, tension: 0.2, spanGaps: true,
+                stepped: false, hidden: k.startsWith('Т'),
+            }))
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { labels: { color: textColor, boxWidth: 10, font: { size: 10 } } } },
+            scales: {
+                x: { ticks: { color: textColor, font: { size: 9 }, maxTicksLimit: 6 }, grid: { display: false } },
+                y: { ticks: { color: textColor, font: { size: 9 } }, grid: { color: gridColor } }
+            }
+        }
+    });
+}
+
+async function loadBestOdds(fid, boxId) {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    const d = await apiJson('/api/best_odds?fixture_id=' + encodeURIComponent(fid));
+    const title = '<div class="dm-title">🏆 Лучший кэф по конторам</div>';
+    if (d.status !== 'ok') {
+        box.innerHTML = title + `<div style="font-size:11px;color:var(--text-tertiary);">${escapeHtml(d.error || 'Нет данных')}</div>`;
+        return;
+    }
+    const items = (d.selections || []).map(s => {
+        const b = s.best;
+        const edge = s.edge != null ? `<span style="color:${signColor(s.edge)};font-weight:700;">${fmtSigned(s.edge)}</span>` : '';
+        const eqNote = s.equivalent_better ? `<div style="font-size:10px;color:var(--gold-400,#fbbf24);margin-top:2px;">На форе кэф выше на ${s.equivalent_better}%, расчёт тот же</div>` : '';
+        const rows = s.rows.map(r => `<div class="bm-row${b && r.bm === b.bm && r.market === b.market ? ' best' : ''}">
+            <span>${escapeHtml(r.bm)}${r.equivalent ? ' · <i>' + escapeHtml(r.market) + '</i>' : ''}${r.sharp ? ' · <i>шарп</i>' : ''}${r.stale ? ' · <i style="color:var(--red-400);">устарел?</i>' : ''}</span>
+            <b>${fmtOdds(r.odds)}</b></div>`).join('');
+        return `<details class="dm-detail-sel" style="margin-bottom:4px;">
+            <summary style="display:flex;justify-content:space-between;font-size:12px;cursor:pointer;list-style:none;">
+                <b>${escapeHtml(s.selection)}</b>
+                <span>${b ? `${fmtOdds(b.odds)} <span style="color:var(--text-tertiary);">${escapeHtml(b.bm)}${b.equivalent ? ', ' + escapeHtml(b.market) : ''}</span>` : '—'}
+                    ${s.fair_odds ? `<span style="color:var(--text-tertiary);">· честный ${fmtOdds(s.fair_odds)}</span>` : ''} ${edge}</span>
+            </summary>
+            ${rows}${eqNote}
+        </details>`;
+    }).join('');
+    box.innerHTML = title + (items || '<div style="font-size:11px;color:var(--text-tertiary);">Нет кэфов</div>') +
+        `<div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">Равные рынки: П1 = фора 1 (−0.5), 1Х = фора 1 (+0.5), то же для гостей. Честный кэф — Pinnacle без маржи. Нажмите на исход, чтобы увидеть все конторы.</div>`;
+}
+
+function lineupPicksHtml(picks) {
+    if (!picks || !picks.length) return '';
+    const names = { paper_lineup: 'против ротации', paper_lineup_inv: 'инверсия' };
+    return '<div style="margin-top:6px;font-size:11px;">' + picks.map(p => {
+        const clv = p.clv != null ? `<span style="color:${signColor(p.clv)};font-weight:700;">CLV ${fmtSigned(p.clv)}</span>` : '<span style="color:var(--text-tertiary);">CLV перед стартом</span>';
+        const res = p.result ? ` · ${p.result === 'win' ? '✅' : p.result === 'loss' ? '❌' : p.result}` : '';
+        return `<div>📝 ${escapeHtml(names[p.source] || p.source)}: ${escapeHtml(p.selection)} @ ${fmtOdds(p.odds_taken)} (${escapeHtml(p.bookmaker || '—')}) · ${clv}${res}</div>`;
+    }).join('') + '</div>';
+}
+
+function missingHtml(team, r, list) {
+    const names = (list || []).length ? list.map(escapeHtml).join(', ') : 'все на месте';
+    return `<div style="font-size:12px;margin-top:4px;"><b>${escapeHtml(team || '')}</b>
+        <span style="color:${(r || 0) >= 3 ? 'var(--red-400)' : 'var(--text-tertiary)'};">${r == null ? 'мало истории' : '−' + r + ' из основы'}</span>
+        <div style="color:var(--text-secondary);font-size:11px;">${r == null ? '' : names}</div></div>`;
+}
+
+async function loadLineups(fid, boxId) {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    const d = await apiJson('/api/lineups?fixture_id=' + encodeURIComponent(fid));
+    const title = '<div class="dm-title">🧩 Составы: кто не вышел</div>';
+    if (d.status !== 'ok') {
+        box.innerHTML = title + `<div style="font-size:11px;color:var(--text-tertiary);">${escapeHtml(d.error || 'Нет данных')}</div>`;
+        return;
+    }
+    if (!d.available) {
+        box.innerHTML = title + `<div style="font-size:11px;color:var(--text-tertiary);">${escapeHtml(d.reason || 'Составов пока нет')}</div>` + lineupPicksHtml(d.picks);
+        return;
+    }
+    box.innerHTML = title + missingHtml(d.home, d.r_home, d.miss_home) + missingHtml(d.away, d.r_away, d.miss_away) +
+        lineupPicksHtml(d.picks) +
+        '<div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">Основа — игроки, которые начинали 3 из 5 последних матчей.</div>';
+}
+
+// ------------------------------------------------------------
+// Падения линии (вкладка «Проверка кэфа»)
+// ------------------------------------------------------------
+async function loadLineAlerts() {
+    const box = document.getElementById('lineAlertsList');
+    if (!box) return;
+    const d = await apiJson('/api/line/alerts?days=2&t=' + Date.now());
+    const list = d.alerts || [];
+    if (d.status !== 'ok') { box.innerHTML = `<div style="font-size:11px;">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    if (!list.length) { box.innerHTML = `<div class="no-data" style="padding:12px;"><div class="desc">За 2 дня падений на ${d.threshold || 10}%+ не было</div></div>`; return; }
+    box.innerHTML = list.map(a => `<div class="l85-item" style="cursor:pointer;" onclick="openOcFixture(${a.fixture_id}, '${escapeHtml(a.home + ' – ' + a.away).replace(/'/g, '&#39;')}')">
+        <div style="font-weight:700;">${escapeHtml(a.home)} – ${escapeHtml(a.away)} <span style="color:var(--text-tertiary);font-weight:400;">${escapeHtml(a.kickoff)}</span></div>
+        <div style="margin-top:3px;">${escapeHtml(a.selection)}: ${fmtOdds(a.first)} → <b>${fmtOdds(a.now)}</b> <span style="color:var(--red-400);font-weight:700;">−${a.drop}%</span>
+        <span style="color:var(--text-tertiary);font-size:10px;">· ${escapeHtml(a.at)}</span></div>
+    </div>`).join('');
+}
+
+// выбрать матч в «Проверке кэфа» (даже если его нет в списке)
+function openOcFixture(fid, title) {
+    const sel = document.getElementById('ocFixture');
+    if (!sel) return;
+    if (![...sel.options].some(o => o.value == fid)) {
+        const o = document.createElement('option');
+        o.value = fid; o.textContent = title || ('Матч ' + fid);
+        sel.appendChild(o);
+    }
+    sel.value = String(fid);
+    onOcFixtureChange();
+    sel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function onOcFixtureChange() {
+    loadProbable();
+    const fid = document.getElementById('ocFixture').value;
+    renderMatchExtras(fid, document.getElementById('ocExtras'), 'oc');
+}
+
+// ------------------------------------------------------------
+// Мои ставки
+// ------------------------------------------------------------
+let mbSelection = 'П1';
+let mbFixtures = [];
+const MB_RESULTS = { win: '✅ Выигрыш', loss: '❌ Проигрыш', push: '↩️ Возврат', half_win: '½ выигрыш', half_loss: '½ проигрыш', void: 'Отмена' };
+
+function renderMbSelections() {
+    const box = document.getElementById('mbSelections');
+    if (!box) return;
+    box.innerHTML = OC_SELECTIONS.map(s =>
+        `<button class="tools-chip ${s === mbSelection ? 'on' : ''}" onclick="mbSelection='${s}';document.getElementById('mbCustomSel').value='';renderMbSelections()">${escapeHtml(s)}</button>`
+    ).join('');
+}
+
+async function loadMyBetsPage() {
+    renderMbSelections();
+    const sel = document.getElementById('mbFixture');
+    const d = await apiJson('/api/odds_check/fixtures?t=' + Date.now());
+    mbFixtures = d.fixtures || [];
+    if (sel) {
+        sel.innerHTML = '<option value="">Матч не из списка (впишу сам)</option>' + mbFixtures.map(f =>
+            `<option value="${f.fixture_id}">${escapeHtml(f.time)} · ${escapeHtml(f.home)} – ${escapeHtml(f.away)}</option>`).join('');
+        onMbFixtureChange();
+    }
+    loadMyBets();
+}
+
+function onMbFixtureChange() {
+    const manual = !document.getElementById('mbFixture').value;
+    document.getElementById('mbManual').style.display = manual ? 'grid' : 'none';
+}
+
+async function addMyBet() {
+    const fid = document.getElementById('mbFixture').value;
+    const f = mbFixtures.find(x => String(x.fixture_id) === fid);
+    const custom = document.getElementById('mbCustomSel').value.trim();
+    const body = {
+        fixture_id: fid || null,
+        home: f ? f.home : document.getElementById('mbHome').value.trim(),
+        away: f ? f.away : document.getElementById('mbAway').value.trim(),
+        league: f ? f.league : '',
+        kickoff_ts: f ? f.ts : null,
+        selection: custom || mbSelection,
+        odds: document.getElementById('mbOdds').value,
+        stake: document.getElementById('mbStake').value,
+        bookmaker: document.getElementById('mbBook').value.trim(),
+    };
+    const d = await apiJson('/api/my_bets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (d.status !== 'ok') { showNotification('⚠️ ' + (d.error || 'Не сохранилось'), 'error'); return; }
+    showNotification('💾 Ставка добавлена', 'success');
+    document.getElementById('mbOdds').value = '';
+    loadMyBets();
+}
+
+async function setMyBetResult(id, result) {
+    const d = await apiJson('/api/my_bets/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ result }) });
+    if (d.status !== 'ok') { showNotification('⚠️ ' + (d.error || 'Ошибка'), 'error'); return; }
+    loadMyBets();
+}
+
+async function deleteMyBet(id) {
+    if (!confirmInline('mbDel' + id)) return;
+    await apiJson('/api/my_bets/' + id, { method: 'DELETE' });
+    loadMyBets();
+}
+
+// удаление в два нажатия без системного диалога
+const _confirmState = {};
+function confirmInline(key) {
+    const now = Date.now();
+    if (_confirmState[key] && now - _confirmState[key] < 4000) { delete _confirmState[key]; return true; }
+    _confirmState[key] = now;
+    showNotification('Нажмите ещё раз, чтобы удалить', '');
+    return false;
+}
+
+async function loadMyBets() {
+    const totals = document.getElementById('mbTotals');
+    const list = document.getElementById('mbList');
+    const d = await apiJson('/api/my_bets?t=' + Date.now());
+    if (d.status !== 'ok') { list.innerHTML = `<div class="card">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    const s = d.summary || {};
+    totals.innerHTML = `
+        <div><b style="color:${signColor(s.roi)};">${fmtSigned(s.roi)}</b><span>ROI (${s.settled || 0} рассч.)</span></div>
+        <div><b style="color:${signColor(s.profit)};">${s.profit > 0 ? '+' : ''}${Number(s.profit || 0).toFixed(2)}</b><span>прибыль</span></div>
+        <div><b style="color:${signColor(s.avg_clv)};">${fmtSigned(s.avg_clv, 2)}</b><span>средний CLV (${s.n_clv || 0})</span></div>
+        <div><b>${s.beat == null ? '—' : s.beat + '%'}</b><span>лучше закрытия</span></div>`;
+    const bets = d.bets || [];
+    if (!bets.length) { list.innerHTML = '<div class="card"><div class="no-data" style="padding:12px;"><div class="desc">Пока нет ставок. Добавьте первую выше.</div></div></div>'; return; }
+    list.innerHTML = bets.map(b => {
+        const pending = b.result === 'pending';
+        const res = pending ? '<span style="color:var(--text-tertiary);">ждём</span>'
+            : `<b style="color:${signColor(b.profit)};">${MB_RESULTS[b.result] || b.result} ${b.profit != null ? (b.profit > 0 ? '+' : '') + Number(b.profit).toFixed(2) : ''}</b>`;
+        const clv = b.clv != null
+            ? `<span style="color:${signColor(b.clv)};font-weight:700;">CLV ${fmtSigned(b.clv)}</span> <span style="color:var(--text-tertiary);">закр. ${fmtOdds(b.close_odds)}</span>`
+            : (b.fixture_id ? '<span style="color:var(--text-tertiary);">CLV посчитаем перед стартом</span>' : '<span style="color:var(--text-tertiary);">без CLV: матч не из списка</span>');
+        const btns = pending
+            ? ['win', 'loss', 'push'].map(r => `<button class="btn btn-outline" style="padding:3px 8px;font-size:10px;" onclick="setMyBetResult(${b.id}, '${r}')">${MB_RESULTS[r]}</button>`).join('')
+            : `<button class="btn btn-outline" style="padding:3px 8px;font-size:10px;" onclick="setMyBetResult(${b.id}, 'pending')">Сбросить</button>`;
+        return `<div class="l85-item">
+            <div style="display:flex;justify-content:space-between;gap:6px;">
+                <div style="font-weight:700;">${escapeHtml(b.home || '')} – ${escapeHtml(b.away || '')}</div>
+                <div>${res}</div>
+            </div>
+            <div style="margin-top:3px;color:var(--text-secondary);">${escapeHtml(b.selection)} @ <b>${fmtOdds(b.odds)}</b> × ${Number(b.stake).toFixed(2)}${b.bookmaker ? ' · ' + escapeHtml(b.bookmaker) : ''}
+                <span style="color:var(--text-tertiary);font-size:10px;">· ${escapeHtml(String(b.created_at || '').slice(0, 10))}</span></div>
+            <div style="margin-top:3px;font-size:11px;">${clv}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${btns}
+                <button class="btn btn-outline" style="padding:3px 8px;font-size:10px;margin-left:auto;" onclick="deleteMyBet(${b.id})">🗑</button></div>
+        </div>`;
+    }).join('');
+}
+
+// ------------------------------------------------------------
+// Бумажные стратегии
+// ------------------------------------------------------------
+async function loadPaperPage() {
+    const box = document.getElementById('paperList');
+    box.innerHTML = '<div class="skeleton" style="height:120px;"></div>';
+    const d = await apiJson('/api/paper?limit=10&t=' + Date.now());
+    if (d.status !== 'ok') { box.innerHTML = `<div class="card">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    const vcol = { good: 'var(--emerald-400)', bad: 'var(--red-400)', neutral: 'var(--gold-400,#fbbf24)', wait: 'var(--text-secondary)' };
+    box.innerHTML = (d.strategies || []).map(s => {
+        const recent = (s.recent || []).map(r => `<div class="bm-row">
+            <span>${escapeHtml(String(r.kickoff_utc || r.created_at || '').slice(8, 10) + '.' + String(r.kickoff_utc || r.created_at || '').slice(5, 7))}
+                ${escapeHtml(r.home || '')} – ${escapeHtml(r.away || '')} · ${escapeHtml(r.selection)} @ ${fmtOdds(r.odds_taken)}</span>
+            <span style="white-space:nowrap;"><b style="color:${signColor(r.clv)};">${fmtSigned(r.clv)}</b> ${r.result === 'win' ? '✅' : r.result === 'loss' ? '❌' : '⏳'}</span></div>`).join('');
+        return `<div class="card">
+            <div class="card-header" style="margin-bottom:6px;"><h2 style="font-size:14px;">📝 ${escapeHtml(s.name)}</h2>
+                <span style="font-size:11px;font-weight:700;color:${vcol[s.verdict]};">${escapeHtml(s.verdict_text)}</span></div>
+            <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">${escapeHtml(s.rule)} ${escapeHtml(s.backtest)}</div>
+            <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
+                <div style="height:100%;width:${s.progress}%;background:${vcol[s.verdict] === 'var(--text-secondary)' ? 'var(--emerald-400)' : vcol[s.verdict]};"></div></div>
+            <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${s.n_clv} из ${s.target} ставок с CLV до решения · всего записано ${s.n}</div>
+            <div class="tools-stats">
+                <div><b style="color:${signColor(s.avg_clv)};">${fmtSigned(s.avg_clv, 2)}</b><span>средний CLV</span></div>
+                <div><b>${s.beat == null ? '—' : s.beat + '%'}</b><span>лучше закрытия</span></div>
+                <div><b style="color:${signColor(s.roi)};">${fmtSigned(s.roi)}</b><span>ROI (${s.settled})</span></div>
+                <div><b>${s.wins}/${s.settled}</b><span>выигрыши</span></div>
+            </div>
+            ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние ставки · CLV · итог</div>${recent}</div>` : ''}
+        </div>`;
+    }).join('') + `<div style="font-size:10px;color:var(--text-tertiary);padding:0 4px 8px;">
+        Решение по CLV, а не по прибыли: средний CLV от +1% и больше половины ставок лучше закрытия — кандидат в реальные ставки; CLV ниже 0 — отключаем.</div>`;
+    loadPaperLineups();
+}
+
+async function loadPaperLineups() {
+    const box = document.getElementById('paperLineups');
+    if (!box) return;
+    const d = await apiJson('/api/lineups/recent?limit=30&t=' + Date.now());
+    const items = d.items || [];
+    if (!items.length) { box.innerHTML = '<div class="no-data" style="padding:12px;"><div class="desc">Журнал пуст: составы ловятся за час до матча</div></div>'; return; }
+    box.innerHTML = items.map(e => `<div class="l85-item">
+        <div style="font-weight:700;">${escapeHtml(e.home)} – ${escapeHtml(e.away)} <span style="color:var(--text-tertiary);font-weight:400;font-size:10px;">${escapeHtml(e.league || '')} · ${escapeHtml(e.at || '')} UTC</span></div>
+        ${e.miss_home ? missingHtml(e.home, e.r_home, e.miss_home) + missingHtml(e.away, e.r_away, e.miss_away)
+            : `<div style="font-size:11px;color:var(--text-secondary);margin-top:3px;">Нет из основы: ${escapeHtml(e.home)} ${e.r_home ?? '—'}, ${escapeHtml(e.away)} ${e.r_away ?? '—'}</div>`}
+        ${lineupPicksHtml(e.picks)}
+    </div>`).join('');
+}

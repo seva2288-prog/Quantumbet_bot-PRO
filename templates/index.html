@@ -1371,7 +1371,7 @@
                 Нажмите на исход и введите кэф своей конторы: бот сравнит его с честной ценой
                 (Pinnacle без маржи) и посчитает ставку по Келли от вашего банка.
             </div>
-            <select id="ocFixture" class="tools-input" style="width:100%;margin-bottom:8px;" onchange="loadProbable()">
+            <select id="ocFixture" class="tools-input" style="width:100%;margin-bottom:8px;" onchange="onOcFixtureChange()">
                 <option value="">Загрузка матчей…</option>
             </select>
             <div id="ocProbable" style="margin-bottom:8px;"></div>
@@ -1381,6 +1381,19 @@
                 <button class="btn btn-primary" onclick="runOddsCheck()" style="padding:8px 14px;">Проверить</button>
             </div>
             <div id="ocResult" style="margin-top:10px;"></div>
+            <div id="ocExtras" style="margin-top:10px;"></div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>📉 Падения линии</h2>
+                <button class="btn btn-outline" onclick="loadLineAlerts()" style="padding:4px 10px;font-size:10px;">🔄</button>
+            </div>
+            <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:10px;">
+                Кэф Pinnacle упал на 10% и больше от первого замера бота. Такие матчи приходят пушем в Telegram.
+                Нажмите на матч, чтобы открыть график, лучший кэф и составы.
+            </div>
+            <div id="lineAlertsList"><div class="skeleton" style="height:60px;"></div></div>
         </div>
 
         <div class="card">
@@ -1434,6 +1447,58 @@
         <div class="card">
             <div class="card-header"><h2>🎯 По стратегиям</h2></div>
             <div id="clvStrategyTable" style="overflow-x:auto;"></div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+         PAGE: MY BETS (свои ставки: ROI и CLV отдельно от бота)
+         ============================================================ -->
+    <div id="page-mybets" class="page">
+        <div class="card">
+            <div class="card-header"><h2>🧾 Мои ставки</h2></div>
+            <div id="mbTotals" class="tools-stats"></div>
+            <div style="font-size:10px;color:var(--text-tertiary);margin-top:6px;">
+                Ваш результат отдельно от бота. Для матчей из списка бот сам посчитает CLV к закрытию Pinnacle и поставит результат после матча.
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h2>➕ Добавить ставку</h2></div>
+            <select id="mbFixture" class="tools-input" style="width:100%;margin-bottom:8px;" onchange="onMbFixtureChange()">
+                <option value="">Загрузка матчей…</option>
+            </select>
+            <div id="mbManual" class="tools-grid" style="margin-bottom:8px;">
+                <label>Хозяева<input id="mbHome" class="tools-input" type="text"></label>
+                <label>Гости<input id="mbAway" class="tools-input" type="text"></label>
+            </div>
+            <div id="mbSelections" class="tools-chips" style="margin-bottom:8px;"></div>
+            <input id="mbCustomSel" class="tools-input" type="text" placeholder="Другой исход (например, Ф1 −1.5)" style="width:100%;margin-bottom:8px;">
+            <div class="tools-grid">
+                <label>Кэф<input id="mbOdds" class="tools-input" type="text" inputmode="decimal" placeholder="2.10"></label>
+                <label>Сумма<input id="mbStake" class="tools-input" type="text" inputmode="decimal" placeholder="10"></label>
+                <label style="grid-column:1/-1;">Контора<input id="mbBook" class="tools-input" type="text" placeholder="необязательно"></label>
+            </div>
+            <button class="btn btn-primary" onclick="addMyBet()" style="width:100%;margin-top:10px;padding:8px;">💾 Сохранить ставку</button>
+        </div>
+        <div id="mbList"><div class="skeleton" style="height:80px;"></div></div>
+    </div>
+
+    <!-- ============================================================
+         PAGE: PAPER (бумажные стратегии и прогресс до решения)
+         ============================================================ -->
+    <div id="page-paper" class="page">
+        <div class="card">
+            <div class="card-header">
+                <h2>📝 Бумажные стратегии</h2>
+                <button class="btn btn-outline" onclick="loadPaperPage()" style="padding:4px 10px;font-size:10px;">🔄</button>
+            </div>
+            <div style="font-size:11px;color:var(--text-tertiary);">
+                Ставки только записываются: без сигналов и автоставок. Решаем по CLV после нужного числа ставок.
+            </div>
+        </div>
+        <div id="paperList"></div>
+        <div class="card">
+            <div class="card-header"><h2>🧩 Журнал составов</h2></div>
+            <div id="paperLineups"><div class="skeleton" style="height:60px;"></div></div>
         </div>
     </div>
 
@@ -1753,7 +1818,23 @@
             <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h4"/></svg></span>
             <div>
                 <div class="sheet-label">Проверка кэфа и банкролл</div>
-                <div class="sheet-desc">Стоит ли ставить по кэфу вашей конторы, Келли, сигнал 85'</div>
+                <div class="sheet-desc">Кэф вашей конторы, линия Pinnacle, лучший кэф, составы, Келли</div>
+            </div>
+        </button>
+
+        <button class="sheet-item" onclick="openFromMore('mybets')">
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg></span>
+            <div>
+                <div class="sheet-label">Мои ставки</div>
+                <div class="sheet-desc">Свои ставки: ROI и CLV отдельно от бота</div>
+            </div>
+        </button>
+
+        <button class="sheet-item" onclick="openFromMore('paper')">
+            <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></span>
+            <div>
+                <div class="sheet-label">Бумажные стратегии</div>
+                <div class="sheet-desc">Ничьи, домашние фавориты, составы: прогресс до решения</div>
             </div>
         </button>
 
@@ -2093,11 +2174,11 @@
 <!-- ЧАСТЬ 3/3 — JAVASCRIPT (v23.0 — все 13 фиксов)                -->
 <!-- ============================================================ -->
 <script src="{{ url_for('static', filename='js/01-core.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=24"></script>
+<script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/05-cards.js') }}?v=25"></script>
-<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=24"></script>
+<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/09-x2.js') }}?v=24"></script>
@@ -2106,6 +2187,7 @@
 <script src="{{ url_for('static', filename='js/12-settings-pwa.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/13-anomalies-init.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/14-today-calendar.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=25"></script>
+<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=26"></script>
+<script src="{{ url_for('static', filename='js/16-extras.js') }}?v=1"></script>
 </body>
 </html>   
