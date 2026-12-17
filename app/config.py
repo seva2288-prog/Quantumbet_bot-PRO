@@ -112,6 +112,8 @@ class Config:
     LINE_ALERTS_ENABLED = os.getenv("LINE_ALERTS_ENABLED", "true").lower() in ("1", "true", "yes")
     LINE_WATCH_MINUTES = int(os.getenv("LINE_WATCH_MINUTES", "20"))
     LINE_DROP_ALERT_PCT = float(os.getenv("LINE_DROP_ALERT_PCT", "10"))
+    # пуш о падении — только если у какой-то конторы кэф выше честной цены Pinnacle на столько %
+    LINE_ALERT_MIN_EDGE = float(os.getenv("LINE_ALERT_MIN_EDGE", "2"))
     # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
     # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
     AUTO_SEARCH_ENABLED = os.getenv("AUTO_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")

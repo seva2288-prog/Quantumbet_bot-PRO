@@ -45,7 +45,7 @@ async function loadLineHistory(fid, boxId) {
     box.innerHTML = title + `<div class="tools-chips" style="margin-bottom:6px;">${chips}</div>
         <div class="chart-container" style="height:180px;"><canvas id="${canvasId}"></canvas></div>
         <div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">${d.labels.length} замеров с ${escapeHtml(d.labels[0])} МСК · начало ${escapeHtml(d.kickoff)} МСК.
-        Падение на ${thr}% от первого замера — пуш в Telegram. ТБ/ТМ включаются нажатием на легенду.</div>`;
+        Падение на ${thr}% от первого замера: пуш в Telegram, если у какой-то конторы ещё есть перевес. ТБ/ТМ включаются нажатием на легенду.</div>`;
     if (lineCharts[canvasId]) { lineCharts[canvasId].destroy(); delete lineCharts[canvasId]; }
     const ctx = document.getElementById(canvasId);
     if (!ctx || typeof Chart === 'undefined') return;
@@ -152,6 +152,8 @@ async function loadLineAlerts() {
         <div style="font-weight:700;">${escapeHtml(a.home)} – ${escapeHtml(a.away)} <span style="color:var(--text-tertiary);font-weight:400;">${escapeHtml(a.kickoff)}</span></div>
         <div style="margin-top:3px;">${escapeHtml(a.selection)}: ${fmtOdds(a.first)} → <b>${fmtOdds(a.now)}</b> <span style="color:var(--red-400);font-weight:700;">−${a.drop}%</span>
         <span style="color:var(--text-tertiary);font-size:10px;">· ${escapeHtml(a.at)}</span></div>
+        ${a.offer ? `<div style="margin-top:3px;color:var(--emerald-400);">✅ ${escapeHtml(a.offer.book)} ${fmtOdds(a.offer.odds)} · честный ${fmtOdds(a.offer.fair_odds)} · перевес +${a.offer.edge}%${a.pushed ? ' · пуш отправлен' : ''}</div>`
+            : '<div style="margin-top:3px;color:var(--text-tertiary);font-size:11px;">Перевеса у контор нет: все уже подтянулись, пуша не было</div>'}
     </div>`).join('');
 }
 

@@ -72,28 +72,45 @@ def test_best_odds_skips_stale_top():
 FIX = [{'fixture_id': 7, 'ts': 2_000_000_000, 'home': 'Hearts', 'away': 'Pafos', 'league': 'UECL', 'league_id': 848}]
 
 
-def league_odds(home):
+def league_odds(home, soft=None):
+    """Pinnacle + Bet365; soft — кэф Bet365 на П1 (по умолчанию чуть ниже честного)."""
     return lambda lid, d: {7: {'all_bookmakers': {
         'Pinnacle': {'home': home, 'draw': 3.5, 'away': 3.0, 'over25': 1.9, 'under25': 1.95},
-        'Bet365': {'home': home + 0.15, 'draw': 3.4, 'away': 2.9}}}}
+        'Bet365': {'home': soft or round(home - 0.05, 2), 'draw': 3.4, 'away': 2.9}}}}
 
 
-def test_line_watch_points_and_single_alert():
+def test_line_watch_points_and_value_push():
     sent = []
     t0 = 1_999_900_000
     assert line_watch.line_watch_job(FIX, league_odds(2.50), sent.append, now=t0) == 1
     assert line_watch.line_watch_job(FIX, league_odds(2.50), sent.append, now=t0 + 600) == 0   # без изменений
     line_watch.line_watch_job(FIX, league_odds(2.30), sent.append, now=t0 + 1200)               # −8%
     assert not sent
-    line_watch.line_watch_job(FIX, league_odds(2.20), sent.append, now=t0 + 1800)               # −12%
-    assert len(sent) == 1 and 'П1: 2.50 → 2.20 (−12.0%)' in sent[0] and 'Bet365' in sent[0]
-    line_watch.line_watch_job(FIX, league_odds(2.00), sent.append, now=t0 + 2400)
+    # −12%, но Bet365 уже подтянулся (ниже честной) -> в списке, без пуша
+    line_watch.line_watch_job(FIX, league_odds(2.20), sent.append, now=t0 + 1800)
+    assert not sent
+    al = line_watch.recent_alerts(days=2, now=t0 + 1800)
+    assert al[0]['drop'] == 12.0 and not al[0]['pushed'] and al[0]['offer'] is None
+    # Pinnacle 2.15, Bet365 ещё 2.45 -> перевес, пуш с конторой, кэфом и честной ценой
+    line_watch.line_watch_job(FIX, league_odds(2.15, soft=2.45), sent.append, now=t0 + 2400)
+    assert len(sent) == 1
+    assert 'П1: Pinnacle 2.50 → 2.15 (−14.0%)' in sent[0] and 'Bet365 даёт 2.45' in sent[0] and 'перевес +' in sent[0]
+    line_watch.line_watch_job(FIX, league_odds(2.00, soft=2.40), sent.append, now=t0 + 3000)
     assert len(sent) == 1                                                                       # один пуш на исход
     h = line_watch.history(7)
-    assert h['available'] and h['series']['П1']['values'] == [2.5, 2.3, 2.2, 2.0]
-    assert h['series']['П1']['change_pct'] == -20.0
-    al = line_watch.recent_alerts(days=2, now=t0 + 2400)
-    assert al[0]['selection'] == 'П1' and al[0]['drop'] == 12.0
+    assert h['available'] and h['series']['П1']['values'] == [2.5, 2.3, 2.2, 2.15, 2.0]
+    al = line_watch.recent_alerts(days=2, now=t0 + 3000)
+    assert al[0]['pushed'] and al[0]['offer']['book'] == 'Bet365' and al[0]['at_ts'] == t0 + 1800
+
+
+def test_value_offer_gent_brann():
+    """Gent–Brann: П2 Pinnacle упал до 3.33, Фонбет 3.35 — перевеса нет, пуш не нужен."""
+    data = {'all_bookmakers': {'Pinnacle': {'home': 2.12, 'draw': 3.75, 'away': 3.33},
+                               'Fonbet': {'home': 2.10, 'draw': 3.70, 'away': 3.35}}}
+    assert line_watch.value_offer(data, 'away') is None
+    data['all_bookmakers']['Fonbet']['away'] = 3.70
+    o = line_watch.value_offer(data, 'away')
+    assert o['book'] == 'Fonbet' and o['edge'] >= 2 and 3.4 < o['fair_odds'] < 3.6
 
 
 def test_line_watch_skips_started_and_no_pinnacle():
