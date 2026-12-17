@@ -107,6 +107,11 @@ class Config:
     # команды; при разнице ротации >= LINEUP_DELTA_MIN пишет ставку и её инверсию в CLV-трекер.
     LINEUP_PAPER_ENABLED = os.getenv("LINEUP_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
     LINEUP_DELTA_MIN = int(os.getenv("LINEUP_DELTA_MIN", "3"))
+    # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
+    # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
+    AUTO_SEARCH_ENABLED = os.getenv("AUTO_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")
+    AUTO_SEARCH_HOURS_MSK = [int(h) for h in os.getenv("AUTO_SEARCH_HOURS_MSK", "9,13,17,21").split(",")
+                             if h.strip()]
     MIN_ODDS = 1.40
     MAX_ODDS = 8.00
 

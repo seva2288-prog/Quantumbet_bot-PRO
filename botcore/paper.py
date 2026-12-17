@@ -58,8 +58,10 @@ def record_paper_picks(matches, get_odds=None, record=None, parse_time=None):
     """Проверяет матчи лиг из RULES и пишет сработавшие ставки в CLV-трекер. -> число новых записей."""
     if not getattr(Config, 'PAPER_STRATEGIES_ENABLED', True):
         return 0
-    from botcore import clv_tracker, football_api
-    get_odds = get_odds or football_api.get_match_odds
+    from botcore import clv_tracker
+    if get_odds is None:
+        from botcore.football_api import football_api   # экземпляр клиента, не модуль
+        get_odds = football_api.get_match_odds
     record = record or clv_tracker.record_pick
     if parse_time is None:
         from botcore.common import parse_match_time_to_msk as parse_time
