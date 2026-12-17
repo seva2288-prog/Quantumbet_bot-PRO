@@ -8,7 +8,11 @@
 
 Падение считается от первого замера бота (это не всегда открытие линии у букмекера):
     drop = 1 − сейчас / первый замер
-drop ≥ LINE_DROP_ALERT_PCT% -> одно сообщение админу на исход матча.
+drop ≥ LINE_DROP_ALERT_PCT% -> падение попадает в список приложения.
+Пуш админу — только если на этот исход есть кэф с перевесом над честной ценой Pinnacle
+по ТЕКУЩЕЙ линии: edge = p_fair × кэф − 1, LINE_ALERT_MIN_EDGE% ≤ edge ≤ MARKET_MAX_EDGE%.
+Без перевеса падение бесполезно: остальные конторы уже подтянулись. Пока до матча есть время,
+падение проверяется заново на каждом снимке; пуш — не больше одного на исход.
 
 Запросы к API-Football: 1 /odds на лигу и дату (страница ~10 матчей), список матчей берётся из кэша.
 """
@@ -88,6 +92,10 @@ def add_point(rec, prices, now_ts):
     return True
 
 
+def min_edge():
+    return float(getattr(Config, 'LINE_ALERT_MIN_EDGE', 2.0))
+
+
 def check_drops(rec, threshold=None):
     """Исходы, где кэф упал от первого замера на threshold% и больше и пуш ещё не отправлен.
     -> [(label, key, first, now, drop_pct)]"""
@@ -100,7 +108,8 @@ def check_drops(rec, threshold=None):
     for i, (label, key) in enumerate(SELECTIONS, start=1):
         first = next((p[i] for p in pts if p[i]), None)
         cur = pts[-1][i]
-        if not first or not cur or key in alerted:
+        # записи до этой версии без поля pushed: пуш по ним уже был
+        if not first or not cur or (key in alerted and alerted[key].get('pushed', True)):
             continue
         d = (1 - cur / first) * 100
         if d >= threshold:
@@ -108,17 +117,40 @@ def check_drops(rec, threshold=None):
     return out
 
 
-def alert_text(rec, drops, best=None):
+# исход линии -> рынок и ключ для честной вероятности
+_FAIR = {'home': ('1x2', 'home'), 'draw': ('1x2', 'draw'), 'away': ('1x2', 'away'),
+         'over25': ('ou25', 'over25'), 'under25': ('ou25', 'under25')}
+
+
+def value_offer(odds_data, key, edge_min=None):
+    """Лучший кэф не у Pinnacle с перевесом над честной ценой Pinnacle по текущей линии.
+    -> {'book', 'odds', 'fair_odds', 'edge'} или None."""
+    edge_min = min_edge() if edge_min is None else edge_min
+    mkt, out = _FAIR[key]
+    fair = market.fair_probabilities(odds_data).get(mkt)
+    if not fair or not market._is_sharp(fair['source']):
+        return None
+    p = fair['probs'][out]
+    max_edge = float(getattr(Config, 'MARKET_MAX_EDGE', market.MAX_EDGE * 100))
+    best = None
+    for name, bm in ((odds_data or {}).get('all_bookmakers') or {}).items():
+        o = float((bm or {}).get(key) or 0)
+        if o <= 1.0 or market._is_sharp(name):
+            continue
+        e = (p * o - 1) * 100
+        if edge_min <= e <= max_edge and (best is None or o > best['odds']):
+            best = {'book': name, 'odds': round(o, 2), 'fair_odds': round(1 / p, 2), 'edge': round(e, 1)}
+    return best
+
+
+def alert_text(rec, drops, offers):
     lines = [f"📉 Линия Pinnacle падает: {rec.get('home')} – {rec.get('away')}",
              f"{rec.get('league', '')}, начало {_msk(rec.get('ts') or 0)} МСК"]
     for label, key, first, cur, d in drops:
-        tail = ''
-        if best and best.get(key):
-            price, book = best[key]
-            if price and book and not market._is_sharp(book):
-                tail = f"; лучший кэф сейчас {price:.2f} ({book})"
-        lines.append(f"{label}: {first:.2f} → {cur:.2f} (−{d:.1f}%){tail}")
-    lines.append('Падение от первого замера бота. Деньги идут в эту сторону; кэф, который ещё не упал, — шанс взять цену выше закрытия.')
+        o = offers[key]
+        lines.append(f"{label}: Pinnacle {first:.2f} → {cur:.2f} (−{d:.1f}%)")
+        lines.append(f"✅ {o['book']} даёт {o['odds']:.2f}, честный кэф {o['fair_odds']:.2f}, перевес +{o['edge']:.1f}%")
+    lines.append('Контора ещё не подтянулась за Pinnacle. Кэф может упасть в любую минуту: проверьте перед ставкой.')
     return '\n'.join(lines)
 
 
@@ -161,11 +193,18 @@ def line_watch_job(fixtures=None, fetch_league=None, notify=None, now=None):
                 if add_point(rec, sp[1], now_ts):
                     added += 1
                 drops = check_drops(rec)
-                if drops and getattr(Config, 'LINE_ALERTS_ENABLED', True):
-                    best = {k: market.best_price(fo, k) for _, k, *_ in drops}
-                    notify(alert_text(rec, drops, best))
-                    for label, k, first, cur, dp in drops:
-                        rec['alerted'][k] = {'at': int(now_ts), 'first': first, 'now': cur, 'drop': dp}
+                if not drops:
+                    continue
+                offers = {k: value_offer(fo, k) for _, k, *_ in drops}
+                push = [x for x in drops if offers.get(x[1])]
+                if push and getattr(Config, 'LINE_ALERTS_ENABLED', True):
+                    notify(alert_text(rec, push, offers))
+                for label, k, first, cur, dp in drops:
+                    prev = rec['alerted'].get(k) or {}
+                    o = offers.get(k)
+                    rec['alerted'][k] = {'at': prev.get('at') or int(now_ts), 'first': first, 'now': cur, 'drop': dp,
+                                         'pushed': bool(o) and getattr(Config, 'LINE_ALERTS_ENABLED', True),
+                                         'offer': o or prev.get('offer')}
         _save(state, now_ts)
     if added:
         logger.info(f"📉 Линия Pinnacle: новых точек {added}")
@@ -203,6 +242,7 @@ def recent_alerts(days=2, now=None):
             out.append({'fixture_id': int(fid), 'home': rec.get('home'), 'away': rec.get('away'),
                         'league': rec.get('league'), 'kickoff': _msk(rec.get('ts') or 0), 'selection': label,
                         'first': a.get('first'), 'now': a.get('now'), 'drop': a.get('drop'),
-                        'at': _msk(a.get('at', 0)), 'at_ts': a.get('at', 0)})
+                        'at': _msk(a.get('at', 0)), 'at_ts': a.get('at', 0),
+                        'pushed': bool(a.get('pushed', True)), 'offer': a.get('offer')})
     out.sort(key=lambda x: x['at_ts'], reverse=True)
     return out
