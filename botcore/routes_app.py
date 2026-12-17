@@ -7,7 +7,8 @@ from botcore import app_tools
 from botcore.common import app, logger
 
 __all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
-           'api_reviews', 'api_late85_signals']
+           'api_reviews', 'api_late85_signals', 'api_line_history', 'api_line_alerts', 'api_lineups',
+           'api_lineups_recent', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper']
 
 
 def _int_arg(name, default, lo, hi):
@@ -81,3 +82,106 @@ def api_reviews():
 @app.route('/api/late85/signals', methods=['GET'])
 def api_late85_signals():
     return jsonify({'status': 'ok', **app_tools.late85_signals(_int_arg('days', 2, 1, 30))})
+
+
+def _fid_arg():
+    fid = request.args.get('fixture_id')
+    return int(fid) if str(fid or '').isdigit() else None
+
+
+# ------------------------------------------------------------
+# движение линии Pinnacle
+# ------------------------------------------------------------
+@app.route('/api/line/history', methods=['GET'])
+def api_line_history():
+    from botcore import line_watch
+    fid = _fid_arg()
+    if fid is None:
+        return jsonify({'status': 'error', 'error': 'выберите матч'}), 400
+    return jsonify({'status': 'ok', **line_watch.history(fid)})
+
+
+@app.route('/api/line/alerts', methods=['GET'])
+def api_line_alerts():
+    from botcore import line_watch
+    return jsonify({'status': 'ok', 'threshold': line_watch.drop_pct(),
+                    'alerts': line_watch.recent_alerts(_int_arg('days', 2, 1, 14))})
+
+
+# ------------------------------------------------------------
+# составы
+# ------------------------------------------------------------
+@app.route('/api/lineups', methods=['GET'])
+def api_lineups():
+    from botcore import app_extra, lineups
+    fid = _fid_arg()
+    if fid is None:
+        return jsonify({'status': 'error', 'error': 'выберите матч'}), 400
+    try:
+        rep = lineups.lineup_report(fid)
+    except Exception as e:
+        logger.exception(f"lineups {fid}: {e}")
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+    return jsonify({'status': 'ok', **rep, 'picks': app_extra.lineup_picks(fid)})
+
+
+@app.route('/api/lineups/recent', methods=['GET'])
+def api_lineups_recent():
+    from botcore import app_extra
+    return jsonify({'status': 'ok', 'items': app_extra.lineup_matches(_int_arg('limit', 40, 1, 300))})
+
+
+# ------------------------------------------------------------
+# лучший кэф по конторам
+# ------------------------------------------------------------
+@app.route('/api/best_odds', methods=['GET'])
+def api_best_odds():
+    from botcore import app_extra
+    fid = _fid_arg()
+    if fid is None:
+        return jsonify({'status': 'error', 'error': 'выберите матч'}), 400
+    try:
+        res = app_extra.best_odds_for_fixture(fid)
+    except Exception as e:
+        logger.exception(f"best_odds {fid}: {e}")
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+    if 'error' in res:
+        return jsonify({'status': 'error', **res}), 400
+    return jsonify({'status': 'ok', **res})
+
+
+# ------------------------------------------------------------
+# мои ставки
+# ------------------------------------------------------------
+@app.route('/api/my_bets', methods=['GET', 'POST'])
+def api_my_bets():
+    from botcore import my_bets
+    if request.method == 'POST':
+        try:
+            bet = my_bets.add_bet(request.get_json(silent=True) or {})
+        except ValueError as e:
+            return jsonify({'status': 'error', 'error': str(e)}), 400
+        return jsonify({'status': 'ok', 'bet': bet})
+    rows = my_bets.list_bets(_int_arg('limit', 200, 1, 5000))
+    return jsonify({'status': 'ok', 'bets': rows, 'summary': my_bets.summary()})
+
+
+@app.route('/api/my_bets/<int:bet_id>', methods=['POST', 'DELETE'])
+def api_my_bet_item(bet_id):
+    from botcore import my_bets
+    if request.method == 'DELETE':
+        return jsonify({'status': 'ok', 'deleted': my_bets.delete_bet(bet_id)})
+    try:
+        bet = my_bets.set_result(bet_id, (request.get_json(silent=True) or {}).get('result'))
+    except ValueError as e:
+        return jsonify({'status': 'error', 'error': str(e)}), 400
+    return jsonify({'status': 'ok', 'bet': bet})
+
+
+# ------------------------------------------------------------
+# бумажные стратегии
+# ------------------------------------------------------------
+@app.route('/api/paper', methods=['GET'])
+def api_paper():
+    from botcore import app_extra
+    return jsonify({'status': 'ok', **app_extra.paper_summary(_int_arg('limit', 30, 1, 200))})

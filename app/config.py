@@ -107,6 +107,11 @@ class Config:
     # команды; при разнице ротации >= LINEUP_DELTA_MIN пишет ставку и её инверсию в CLV-трекер.
     LINEUP_PAPER_ENABLED = os.getenv("LINEUP_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
     LINEUP_DELTA_MIN = int(os.getenv("LINEUP_DELTA_MIN", "3"))
+    # Движение линии Pinnacle по матчам лиг приложения + пуш админу при падении кэфа на LINE_DROP_ALERT_PCT%.
+    LINE_WATCH_ENABLED = os.getenv("LINE_WATCH_ENABLED", "true").lower() in ("1", "true", "yes")
+    LINE_ALERTS_ENABLED = os.getenv("LINE_ALERTS_ENABLED", "true").lower() in ("1", "true", "yes")
+    LINE_WATCH_MINUTES = int(os.getenv("LINE_WATCH_MINUTES", "20"))
+    LINE_DROP_ALERT_PCT = float(os.getenv("LINE_DROP_ALERT_PCT", "10"))
     # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
     # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
     AUTO_SEARCH_ENABLED = os.getenv("AUTO_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")

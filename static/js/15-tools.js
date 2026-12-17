@@ -267,7 +267,8 @@ setTimeout(pollLate85, 15000);
 
 async function loadToolsPage() {
     renderOcSelections();
-    const [br] = await Promise.all([loadBankroll(), loadOcFixtures(), loadLate85Signals()]);
+    const [br] = await Promise.all([loadBankroll(), loadOcFixtures(), loadLate85Signals(),
+        typeof loadLineAlerts === 'function' ? loadLineAlerts() : null]);
     if (br) fillBankrollForm();
 }
 

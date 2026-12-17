@@ -498,13 +498,17 @@ function showMatchDetail(match) {
     }
 
     html += renderDmDetail(match);
-    html += '<div id="bmCompare"></div>';
+    html += match.fixture_id ? '<div id="mdExtras"></div>' : '<div id="bmCompare"></div>';
     html += renderRealOddsBox(match);
     html += renderNoteBox(match);
     body.innerHTML = html;
     modal.classList.add('active');
     haptic(8);
-    loadBmCompare(match);
+    if (match.fixture_id && typeof renderMatchExtras === 'function') {
+        renderMatchExtras(match.fixture_id, document.getElementById('mdExtras'), 'md');
+    } else {
+        loadBmCompare(match);
+    }
 }
 
 function closeMatchDetail() {

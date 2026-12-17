@@ -57,6 +57,7 @@ def _load():
     d.setdefault('done', {})       # fixture_id -> время обработки
     d.setdefault('xi', {})         # fixture_id -> {team_id: [player ids]} прошлых матчей
     d.setdefault('log', [])        # все обработанные матчи с R и вероятностями
+    d.setdefault('names', {})      # player id -> имя (для блока «кто не вышел»)
     return d
 
 
@@ -66,6 +67,8 @@ def _save(d):
     if len(d['xi']) > 4000:
         d['xi'] = dict(list(d['xi'].items())[-3000:])
     d['log'] = d['log'][-5000:]
+    if len(d['names']) > 30000:
+        d['names'] = dict(list(d['names'].items())[-20000:])
     tmp = _file() + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(d, f, ensure_ascii=False)
@@ -109,6 +112,20 @@ def rotation(today_xi, past_xis):
     return len(core - set(today_xi))
 
 
+def missing_core(today_xi, past_xis, names=None):
+    """Игроки основы, которых нет в старте: [(id, имя)], по числу стартов из LAST_N."""
+    if len(past_xis) < CORE_MIN_STARTS:
+        return []
+    cnt = {}
+    for xi in past_xis:
+        for pid in set(xi):
+            cnt[pid] = cnt.get(pid, 0) + 1
+    miss = [pid for pid in core_players(past_xis) if pid not in set(today_xi)]
+    miss.sort(key=lambda pid: -cnt[pid])
+    names = names or {}
+    return [{'id': pid, 'name': names.get(str(pid)) or f'игрок #{pid}', 'starts': cnt[pid]} for pid in miss]
+
+
 def decide(r_home, r_away, delta_min=None):
     """-> (сторона против ротации, сторона инверсии) или None. Стороны: 'П1' / 'П2'."""
     if r_home is None or r_away is None:
@@ -125,9 +142,16 @@ def decide(r_home, r_away, delta_min=None):
 # ------------------------------------------------------------
 # данные
 # ------------------------------------------------------------
-def _lineups(fid, request):
+def _lineups(fid, request, names=None):
     data = request('/fixtures/lineups', {'fixture': fid}) or {}
-    return {int((it.get('team') or {}).get('id') or 0): starters(it) for it in data.get('response') or []}
+    items = data.get('response') or []
+    if names is not None:                       # имена из старта и запаса: запас — это часто «не вышедшие»
+        for it in items:
+            for p in ((it or {}).get('startXI') or []) + ((it or {}).get('substitutes') or []):
+                pl = (p or {}).get('player') or {}
+                if pl.get('id') and pl.get('name'):
+                    names[str(pl['id'])] = pl['name']
+    return {int((it.get('team') or {}).get('id') or 0): starters(it) for it in items}
 
 
 def _past_xis(team_id, before_fid, state, request):
@@ -140,7 +164,7 @@ def _past_xis(team_id, before_fid, state, request):
             continue
         key = str(pf)
         if key not in state['xi']:
-            state['xi'][key] = {str(k): sorted(v) for k, v in _lineups(pf, request).items()}
+            state['xi'][key] = {str(k): sorted(v) for k, v in _lineups(pf, request, state['names']).items()}
         xi = state['xi'][key].get(str(team_id))
         if xi:
             out.append(xi)
@@ -180,18 +204,22 @@ def lineups_job(request=None, get_odds=None, record=None, now=None):
                 continue
             hid = int((teams.get('home') or {}).get('id') or 0)
             aid = int((teams.get('away') or {}).get('id') or 0)
-            today = _lineups(fid, request)
+            today = _lineups(fid, request, state['names'])
             if not today.get(hid) or not today.get(aid):
                 continue                      # составов ещё нет — попробуем через 10 минут
             state['done'][str(fid)] = now.strftime('%Y-%m-%d %H:%M')
-            r_h = rotation(today[hid], _past_xis(hid, fid, state, request))
-            r_a = rotation(today[aid], _past_xis(aid, fid, state, request))
+            past_h = _past_xis(hid, fid, state, request)
+            past_a = _past_xis(aid, fid, state, request)
+            r_h = rotation(today[hid], past_h)
+            r_a = rotation(today[aid], past_a)
             odds = get_odds(fid)
             fair = market.fair_probabilities(odds).get('1x2') if odds else None
             entry = {'fid': fid, 'at': now.strftime('%Y-%m-%d %H:%M'), 'min_to_ko': round(mins),
                      'league': lg.get('name', ''), 'home': (teams.get('home') or {}).get('name', ''),
                      'away': (teams.get('away') or {}).get('name', ''), 'r_home': r_h, 'r_away': r_a,
-                     'probs': fair['probs'] if fair else None, 'prob_source': fair['source'] if fair else None}
+                     'probs': fair['probs'] if fair else None, 'prob_source': fair['source'] if fair else None,
+                     'miss_home': [m['name'] for m in missing_core(today[hid], past_h, state['names'])],
+                     'miss_away': [m['name'] for m in missing_core(today[aid], past_a, state['names'])]}
             state['log'].append(entry)
             sides = decide(r_h, r_a)
             if not sides or not fair:
@@ -216,3 +244,51 @@ def lineups_job(request=None, get_odds=None, record=None, now=None):
 
 def recent_log(limit=50):
     return _load()['log'][-limit:]
+
+
+# ------------------------------------------------------------
+# блок «кто не вышел» для приложения
+# ------------------------------------------------------------
+_REPORT_CACHE = {}
+REPORT_TTL = 600
+
+
+def lineup_report(fixture_id, request=None, now=None):
+    """Составы матча: сколько и кого из основы нет у каждой команды.
+    Сначала ищем в журнале бумажной стратегии, иначе считаем по запросу (кэш 10 минут)."""
+    fid = int(fixture_id)
+    now_ts = now if now is not None else datetime.now(timezone.utc).timestamp()
+    for e in reversed(_load()['log']):
+        if int(e.get('fid') or 0) == fid and 'miss_home' in e:
+            return {'available': True, 'source': 'log', 'home': e.get('home'), 'away': e.get('away'),
+                    'r_home': e.get('r_home'), 'r_away': e.get('r_away'),
+                    'miss_home': e.get('miss_home') or [], 'miss_away': e.get('miss_away') or [],
+                    'at': e.get('at')}
+    hit = _REPORT_CACHE.get(fid)
+    if hit and now_ts - hit[0] < REPORT_TTL:
+        return hit[1]
+    request = request or _api()
+    data = request('/fixtures', {'id': fid}) or {}
+    resp = data.get('response') or []
+    if not resp:
+        return {'available': False, 'reason': 'матч не найден'}
+    teams = resp[0].get('teams') or {}
+    hid = int((teams.get('home') or {}).get('id') or 0)
+    aid = int((teams.get('away') or {}).get('id') or 0)
+    out = {'home': (teams.get('home') or {}).get('name', ''), 'away': (teams.get('away') or {}).get('name', '')}
+    with _lock:
+        state = _load()
+        today = _lineups(fid, request, state['names'])
+        if not today.get(hid) or not today.get(aid):
+            out.update(available=False, reason='составы ещё не опубликованы (обычно за час до матча)')
+        else:
+            past_h = _past_xis(hid, fid, state, request)
+            past_a = _past_xis(aid, fid, state, request)
+            mh = missing_core(today[hid], past_h, state['names'])
+            ma = missing_core(today[aid], past_a, state['names'])
+            out.update(available=True, source='live',
+                       r_home=rotation(today[hid], past_h), r_away=rotation(today[aid], past_a),
+                       miss_home=[m['name'] for m in mh], miss_away=[m['name'] for m in ma])
+            _save(state)
+    _REPORT_CACHE[fid] = (now_ts, out)
+    return out

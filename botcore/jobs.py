@@ -62,6 +62,7 @@ __all__ = [
     'schedule_clv_tracker',
     'schedule_late85',
     'schedule_lineups',
+    'schedule_app_extras',
     'MAX_BACKUPS',
     'cleanup_old_backups',
     'cleanup_old_data',
@@ -292,6 +293,27 @@ def schedule_lineups():
     )
     scheduler.start()
     logger.info("🧩 Составы: бумажный трекинг каждые 10 мин")
+
+
+def schedule_app_extras():
+    """Движение линии Pinnacle (пуш при падении) и закрытие/расчёт «Моих ставок»."""
+    from botcore import line_watch, my_bets
+    scheduler = BackgroundScheduler(timezone='Europe/Moscow')
+    if getattr(Config, 'LINE_WATCH_ENABLED', True):
+        scheduler.add_job(
+            func=safe_job(line_watch.line_watch_job, "line_watch"),
+            trigger='interval', minutes=max(5, int(getattr(Config, 'LINE_WATCH_MINUTES', 20))), id='line_watch',
+            replace_existing=True, max_instances=1,
+            misfire_grace_time=300, coalesce=True
+        )
+    scheduler.add_job(
+        func=safe_job(my_bets.my_bets_job, "my_bets"),
+        trigger='interval', minutes=10, id='my_bets',
+        replace_existing=True, max_instances=1,
+        misfire_grace_time=120, coalesce=True
+    )
+    scheduler.start()
+    logger.info("📉 Линия Pinnacle и «Мои ставки»: задачи запущены")
 
 
 MAX_BACKUPS = 1
