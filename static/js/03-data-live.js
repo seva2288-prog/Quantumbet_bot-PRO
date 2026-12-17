@@ -543,6 +543,7 @@ function renderLiveCard(m) {
     }
 
     const sparklineHtml = renderSparkline(m.sparkline || []);
+    const extrasHtml = renderLiveExtras(m);
 
     return `
         <div class="live-card ${cls}">
@@ -573,13 +574,14 @@ function renderLiveCard(m) {
                     <span class="stat-value gold">${betProb} · ${betEv}</span>
                 </div>
             </div>
-            ${sparklineHtml ? `
+            ${extrasHtml}
+            ${(m.sparkline || []).length >= 2 ? `
                 <div style="font-size:10px;color:var(--text-tertiary);margin-top:6px;padding-top:6px;border-top:1px dashed var(--border-color);">
-                    💰 Движение: <b style="color:var(--gold-400);">${escapeHtml(m.sparkline_label || '—')}</b>
-                    ${m.sparkline_change ? `<span style="color:var(--emerald-400);">+${m.sparkline_change}%</span>` : ''}
+                    💰 Движение до матча: <b style="color:var(--gold-400);">${escapeHtml(m.sparkline_label || '—')}</b>
+                    ${liveChangeHtml(m)}
                 </div>
+                ${sparklineHtml}
             ` : ''}
-            ${sparklineHtml}
         </div>
     `;
 }
@@ -630,4 +632,85 @@ async function toggleBotPause(flag) {
         alert('Не удалось переключить: ' + e.message);
     }
     loadBotHealth();
+}
+
+
+// ------------------------------------------------------------
+// Лайв-карточка: статус ставки, мои ставки, сигнал 85', статистика, события
+// ------------------------------------------------------------
+const LIVE_STATE_COLOR = { won: 'var(--emerald-400)', passing: 'var(--emerald-400)', failing: 'var(--red-400)', lost: 'var(--red-400)' };
+const LIVE_STATE_ICON = { won: '✅', passing: '🟢', failing: '🔴', lost: '❌' };
+
+function liveChangeHtml(m) {
+    const ch = Number(m.sparkline_change || 0);
+    if (!ch) return '';
+    // старые снимки отдают модуль изменения, линия Pinnacle — со знаком
+    if (m.sparkline_source !== 'pinnacle') return `<span style="color:var(--emerald-400);">${ch}%</span>`;
+    return `<span style="color:${ch < 0 ? 'var(--red-400)' : 'var(--emerald-400)'};">${ch > 0 ? '+' : ''}${ch}%</span>`;
+}
+
+function liveStatusHtml(st, prefix) {
+    if (!st) return '';
+    return `<span style="color:${LIVE_STATE_COLOR[st.state] || 'var(--text-secondary)'};font-weight:700;">${LIVE_STATE_ICON[st.state] || ''} ${prefix ? escapeHtml(prefix) + ': ' : ''}${escapeHtml(st.text)}</span>`;
+}
+
+const liveStatsOpen = new Set();     // раскрытая статистика не схлопывается при автообновлении
+function liveStatsHtml(st, home, away, fid) {
+    if (!st || !st.home || !st.away) return '';
+    const rows = [['shots', 'Удары'], ['on_target', 'В створ'], ['possession', 'Владение, %'], ['xg', 'xG'],
+                  ['corners', 'Угловые'], ['yellow', 'Жёлтые'], ['red', 'Красные']];
+    const body = rows.filter(([k]) => st.home[k] != null || st.away[k] != null).map(([k, name]) => {
+        const h = Number(st.home[k] || 0), a = Number(st.away[k] || 0);
+        const tot = h + a || 1;
+        const hv = k === 'xg' ? h.toFixed(2) : h, av = k === 'xg' ? a.toFixed(2) : a;
+        const redRow = k === 'red' && (h || a);
+        return `<div style="display:grid;grid-template-columns:34px 1fr 34px;gap:6px;align-items:center;font-size:11px;margin-top:4px;${redRow ? 'color:var(--red-400);font-weight:700;' : ''}">
+            <b style="text-align:left;">${hv}</b>
+            <div>
+                <div style="text-align:center;font-size:9px;color:var(--text-tertiary);">${name}</div>
+                <div style="display:flex;height:4px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,0.08);">
+                    <div style="width:${h / tot * 100}%;background:var(--emerald-400);"></div>
+                    <div style="width:${a / tot * 100}%;background:#60a5fa;"></div>
+                </div>
+            </div>
+            <b style="text-align:right;">${av}</b></div>`;
+    }).join('');
+    return `<details class="live-extra" style="margin-top:6px;" ${liveStatsOpen.has(String(fid)) ? 'open' : ''}
+        ontoggle="this.open ? liveStatsOpen.add('${Number(fid)}') : liveStatsOpen.delete('${Number(fid)}')">
+        <summary style="font-size:11px;font-weight:700;cursor:pointer;">📊 Статистика</summary>
+        <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-tertiary);margin-top:4px;">
+            <span>${escapeHtml(home)}</span><span>${escapeHtml(away)}</span></div>
+        ${body}
+    </details>`;
+}
+
+function liveEventsHtml(evs, home, away) {
+    if (!evs || !evs.length) return '';
+    const icon = { goal: '⚽', penalty: '⚽ (пен.)', own_goal: '⚽ (автогол)', missed_penalty: '❌ пенальти мимо', red: '🟥', var: '📺 VAR' };
+    return `<div style="margin-top:6px;font-size:11px;line-height:1.6;">` + evs.map(e =>
+        `<div><b style="display:inline-block;min-width:34px;">${escapeHtml(e.minute)}'</b> ${icon[e.kind] || ''} ${escapeHtml(e.player || '')}
+            <span style="color:var(--text-tertiary);">${escapeHtml(e.side === 'home' ? home : away)}</span></div>`
+    ).join('') + `</div>`;
+}
+
+function renderLiveExtras(m) {
+    let h = '';
+    if (m.bet_status) {
+        h += `<div style="font-size:12px;margin-top:6px;">${liveStatusHtml(m.bet_status, 'Ставка бота')}</div>`;
+    }
+    (m.my_bets || []).forEach(b => {
+        const st = b.status ? ' · ' + liveStatusHtml(b.status) : '';
+        h += `<div style="font-size:11px;margin-top:6px;padding:6px 8px;border-radius:10px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.06);">
+            🧾 <b>Моя ставка:</b> ${escapeHtml(b.selection)} @ ${Number(b.odds).toFixed(2)} × ${Number(b.stake).toFixed(2)}${b.bookmaker ? ' · ' + escapeHtml(b.bookmaker) : ''}${st}</div>`;
+    });
+    if (m.late85) {
+        const l = m.late85;
+        const state = { level: 'ничья', trails: 'проигрывает' }[l.fav_state] || 'не ведёт';
+        const price = l.over ? `ТБ ${escapeHtml(String(l.line))} @ ${Number(l.over).toFixed(2)}` : `ТБ ${escapeHtml(String(l.line || ''))}: кэфа нет`;
+        h += `<div style="font-size:11px;margin-top:6px;padding:6px 8px;border-radius:10px;border:1px solid ${l.value ? 'rgba(251,191,36,0.6)' : 'var(--border-color)'};">
+            ${l.value ? '🔥 <b>Сигнал 85\'</b>' : '⏱ 85\''}: фаворит (${l.fav === 'home' ? 'хозяева' : 'гости'}) — ${state}. ${price}${l.value ? ` ≥ ${Number(l.threshold).toFixed(2)}` : ''}</div>`;
+    }
+    h += liveEventsHtml(m.events, m.home, m.away);
+    h += liveStatsHtml(m.stats, m.home, m.away, m.fixture_id);
+    return h;
 }
