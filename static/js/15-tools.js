@@ -92,6 +92,7 @@ async function loadOcFixtures() {
     if (!sel) return;
     const d = await apiJson('/api/odds_check/fixtures?t=' + Date.now());
     const list = d.fixtures || [];
+    window.ocFixtureList = list;
     if (!list.length) {
         sel.innerHTML = `<option value="">${escapeHtml(d.error || 'Нет предстоящих матчей в лигах бота')}</option>`;
         return;
@@ -175,6 +176,7 @@ async function runOddsCheck() {
                 ${best}
                 ${stake}
             </div>
+            <button class="btn btn-outline" style="width:100%;margin-top:8px;padding:7px;" onclick="quickBetFromOc(${d.prob}, ${d.odds})">✅ Поставил — записать в «Мои ставки»</button>
         </div>`;
     haptic && haptic(8);
 }
