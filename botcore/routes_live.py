@@ -367,6 +367,13 @@ def api_live():
                 'total_xg': m.get('total_xg', 0),
             })
 
+        # статус ставки, мои ставки, статистика и события, линия Pinnacle, сигнал 85'
+        try:
+            from botcore import live_extras
+            live_extras.enrich_live(result)
+        except Exception as e:
+            logger.error(f"live extras: {e}")
+
         logger.info(f"⚡ Live: {len(result)} матчей в окне")
         return jsonify({
             'status': 'ok',
