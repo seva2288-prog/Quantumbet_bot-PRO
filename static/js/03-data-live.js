@@ -425,7 +425,7 @@ function updateLiveLastUpdate() {
 function updateLiveNavBadge() {
     const badge = document.getElementById('liveNavBadge');
     if (!badge) return;
-    const liveCount = liveData.filter(m => m.is_live).length;
+    const liveCount = liveData.filter(m => m.is_live && liveIsRelevant(m)).length;
     if (liveCount > 0) {
         badge.textContent = liveCount;
         badge.style.display = 'flex';
@@ -434,13 +434,38 @@ function updateLiveNavBadge() {
     }
 }
 
+// Live по умолчанию: только матчи со ставкой бота, моей ставкой или лайв-сигналом ✅
+let liveShowAll = localStorage.getItem('qb_live_all') === '1';
+
+function liveIsRelevant(m) {
+    const lbl = (m.best_bet || {}).label;
+    if (lbl && lbl !== '—') return true;
+    if ((m.my_bets || []).length) return true;
+    if (m.late85 && m.late85.value) return true;
+    const lp = m.live_probable;
+    return !!(lp && ((lp.outcomes || []).some(r => r.verdict === 'bet') || (lp.paper || []).length));
+}
+
+function liveVisible() {
+    return liveShowAll ? liveData : liveData.filter(liveIsRelevant);
+}
+
+function toggleLiveAll() {
+    liveShowAll = !liveShowAll;
+    localStorage.setItem('qb_live_all', liveShowAll ? '1' : '0');
+    renderLive();
+    updateLiveNavBadge();
+}
+
 function renderLive() {
     const container = document.getElementById('liveList');
     if (!container) return;
 
-    const total = liveData.length;
-    const liveCount = liveData.filter(m => m.is_live).length;
-    const soonCount = liveData.filter(m => !m.is_live && !m.is_final).length;
+    const shown = liveVisible();
+    const hidden = liveData.length - liveData.filter(liveIsRelevant).length;
+    const total = shown.length;
+    const liveCount = shown.filter(m => m.is_live).length;
+    const soonCount = shown.filter(m => !m.is_live && !m.is_final).length;
 
     const elAll = document.getElementById('liveCountAll');
     const elLive = document.getElementById('liveCountLive');
@@ -449,18 +474,23 @@ function renderLive() {
     if (elLive) elLive.textContent = liveCount;
     if (elSoon) elSoon.textContent = soonCount;
 
+    const toggle = (liveShowAll || hidden > 0) ? `<div style="text-align:center;margin:4px 0 12px;">
+        <button class="btn btn-outline" onclick="toggleLiveAll()" style="padding:6px 14px;font-size:12px;">
+            ${liveShowAll ? '🎯 Только мои матчи' : `📋 Все матчи (${liveData.length})`}</button></div>` : '';
+
     if (total === 0) {
         container.innerHTML = `
             <div class="no-data">
                 <div class="emoji">📭</div>
-                <div class="title">Нет активных матчей</div>
-                <div class="desc">Матчи в ближайшие 2 часа появятся здесь</div>
+                <div class="title">${liveData.length ? 'Нет матчей со ставками' : 'Нет активных матчей'}</div>
+                <div class="desc">${liveData.length ? 'Здесь появятся матчи со ставкой бота, вашей ставкой или лайв-сигналом ✅'
+                                                    : 'Матчи в ближайшие 2 часа появятся здесь'}</div>
             </div>
-        `;
+        ` + toggle;
         return;
     }
 
-    container.innerHTML = liveData.map(m => renderLiveCard(m)).join('');
+    container.innerHTML = shown.map(m => renderLiveCard(m)).join('') + toggle;
 }
 
 function renderLiveCard(m) {
@@ -602,7 +632,7 @@ setInterval(async () => {
             if (resp.ok) {
                 const data = await resp.json();
                 if (data.status === 'ok') {
-                    const liveCount = (data.matches || []).filter(m => m.is_live).length;
+                    const liveCount = (data.matches || []).filter(m => m.is_live && liveIsRelevant(m)).length;
                     const badge = document.getElementById('liveNavBadge');
                     if (badge) {
                         if (liveCount > 0) {
