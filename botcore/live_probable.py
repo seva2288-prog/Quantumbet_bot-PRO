@@ -1,0 +1,492 @@
+# -*- coding: utf-8 -*-
+"""
+«Вероятные исходы» в лайве: по счёту, минуте и красным — самые вероятные исходы матча
+с честным кэфом и лайв-кэфом, отметка «ставка» и бумажный учёт таких сигналов.
+
+Модель (привязана к рынку, без формы команд):
+  • сила команд — предматчевая линия Pinnacle (1X2 + ТБ/ТМ 2.5 -> λ хозяев и гостей, как в
+    botcore/probable.derived_probabilities);
+  • распределение голов по минутам, влияние счёта и красных подогнаны на 5 184 матчах
+    (АПЛ, Ла Лига, Бундеслига, Серия A, Лига 1, Эредивизи, Чемпионшип, 23/24–24/25):
+    в 1-м тайме 44.5% голов, в 90+ — 8.2%; отстающий на гол забивает в 1.16 раза чаще,
+    ведущий в 0.96; команда в меньшинстве ×0.59, её соперник ×1.54;
+  • оставшийся матч считается по минутам с пересчётом счёта (динамика, не один Пуассон).
+Проверка на отложенном сезоне 24/25 — ниже у констант.
+
+Лайв-кэфы — одна общая линия API-Football (/odds/live), без разбивки по конторам. У лайв-линий
+большая маржа и задержка, поэтому «ставка» строже, чем до матча: p ≥ 60%, перевес 3–15%, нет
+красных, не позже 85', и модель не расходится с самой лайв-линией больше чем на 12 п.п.
+Сигналы пишутся в бумажный журнал (live_probable.json на диске) и рассчитываются после матча.
+"""
+import json
+import math
+import os
+import time
+from datetime import datetime
+from threading import Lock
+
+from app.config import Config
+from botcore import market
+from botcore.common import DATA_DIR, logger
+
+# ‰ голов матча в минуту по пятиминуткам 1–5, 6–10 … 86–90; 45 и 90 — вместе с добавленным временем
+BUCKET = (7.38, 9.17, 9.47, 9.70, 9.67, 9.27, 9.52, 9.26, 9.54,
+          9.41, 11.33, 11.62, 11.66, 10.47, 11.06, 10.51, 10.01, 10.63)
+M45, M90 = 39.73, 82.06
+# множители темпа голов команды: разница в счёте с её стороны, свои/чужие красные
+STATE_MULT = {-2: 1.055, -1: 1.161, 0: 0.994, 1: 0.956, 2: 0.928}
+RED_OWN = {0: 1.013, 1: 0.592}
+RED_OPP = {0: 0.982, 1: 1.544}
+MAX_EXTRA = 8                   # больше стольких голов до конца не считаем
+SUBSTEPS = 8                    # минуты 45 и 90 (с добавленным) делим на шаги
+MAX_SHOW_PROB = 0.93            # выше — честный кэф < 1.07, ставить нечего
+
+# Проверка на отложенном сезоне 24/25 (2 580 матчей, срезы 20', перерыв, 60', 75', 85'):
+# исходы с прогнозом 60–70% зашли в 65.4% (прогноз 65.3%), 70–80% — 75.1% (74.9%),
+# 80–90% — 85.5% (85.2%), 90%+ — 96.1% (95.7%). Без поправок на счёт и красные — хуже (logloss 0.4698 против 0.4657).
+
+VERDICT_TEXT = {
+    'bet': 'Ставка: вероятно и лайв-кэф выше честного',
+    'low_price': 'Вероятно, но лайв-кэф ниже честного',
+    'low_prob': 'Кэф хороший, но вероятность ниже порога',
+    'suspicious': 'Перевес слишком большой: линия знает больше',
+    'no_price': 'Нет лайв-кэфа',
+    'red': 'Есть удаление: только для справки',
+    'late': 'Поздно: после 85\' кэфы слишком нестабильны',
+    'disagree': 'Модель расходится с лайв-линией',
+}
+
+
+def minute_share(m):
+    """Доля голов матча, приходящаяся на минуту m (1..90)."""
+    if m == 45:
+        return M45 / 1000
+    if m == 90:
+        return M90 / 1000
+    return BUCKET[min((m - 1) // 5, 17)] / 1000
+
+
+def remaining_steps(period, elapsed):
+    """Минуты (с долей), которые ещё впереди. -> [(minute, weight)], weight — доля минуты."""
+    e = int(elapsed or 0)
+    if period in ('HT',):
+        start = 46
+        steps = []
+    elif period in ('1H',):
+        if e >= 45:
+            steps = [(45, 0.5)]
+            start = 46
+        else:
+            steps = [(max(e, 1), 0.5)]
+            start = max(e, 1) + 1
+    elif period in ('2H',):
+        if e >= 90:
+            return [(90, 0.5)]
+        e = max(e, 46)
+        steps = [(e, 0.5)]
+        start = e + 1
+    elif period in ('NS', None, ''):
+        steps, start = [], 1
+    else:
+        return []
+    steps += [(m, 1.0) for m in range(start, 91)]
+    return steps
+
+
+def final_distribution(lh, la, hg, ag, period, elapsed, red_h=0, red_a=0):
+    """Распределение итогового счёта основного времени -> {(h, a): p}."""
+    dist = {(hg, ag): 1.0}
+    rh_own, ra_own = RED_OWN[min(red_h, 1)], RED_OWN[min(red_a, 1)]
+    rh_opp, ra_opp = RED_OPP[min(red_a, 1)], RED_OPP[min(red_h, 1)]
+    cap_h, cap_a = hg + MAX_EXTRA, ag + MAX_EXTRA
+    for minute, weight in remaining_steps(period, elapsed):
+        share = minute_share(minute) * weight
+        n = SUBSTEPS if minute in (45, 90) else 1
+        share /= n
+        for _ in range(n):
+            new = {}
+            for (h, a), p in dist.items():
+                d = max(-2, min(2, h - a))
+                xh = lh * share * STATE_MULT[d] * rh_own * rh_opp
+                xa = la * share * STATE_MULT[-d] * ra_own * ra_opp
+                ph = 1 - math.exp(-xh) if h < cap_h else 0.0
+                pa = 1 - math.exp(-xa) if a < cap_a else 0.0
+                for dh, qh in ((0, 1 - ph), (1, ph)):
+                    for da, qa in ((0, 1 - pa), (1, pa)):
+                        q = p * qh * qa
+                        if q > 1e-12:
+                            k = (h + dh, a + da)
+                            new[k] = new.get(k, 0.0) + q
+            dist = new
+    return dist
+
+
+def outcome_probs(dist, hg, ag):
+    """Вероятности исходов матча из распределения итогового счёта.
+    -> {label: p}; тоталы — только ещё не решённые линии (текущий тотал + 0.5 … + 3.5)."""
+    total = hg + ag
+    out = {'П1': 0.0, 'X': 0.0, 'П2': 0.0}
+    tot = {}
+    btts = 0.0
+    for (h, a), p in dist.items():
+        out['П1' if h > a else 'П2' if a > h else 'X'] += p
+        tot[h + a] = tot.get(h + a, 0.0) + p
+        if h > 0 and a > 0:
+            btts += p
+    out['1X'] = out['П1'] + out['X']
+    out['X2'] = out['X'] + out['П2']
+    out['12'] = out['П1'] + out['П2']
+    for k in range(4):
+        line = total + k + 0.5
+        over = sum(p for t, p in tot.items() if t > line)
+        out[f'ТБ {line:.1f}'] = over
+        out[f'ТМ {line:.1f}'] = 1 - over
+    if not (hg > 0 and ag > 0):
+        out['ОБЗ'] = btts
+        out['ОБЗ нет'] = 1 - btts
+    return out
+
+
+# ------------------------------------------------------------
+# лайв-кэфы
+# ------------------------------------------------------------
+def live_price(odds, label):
+    """Кэф из лайв-линии (_parse_live_odds) для исхода. -> float или None."""
+    odds = odds or {}
+    x = odds.get('1x2') or {}
+    if label in ('П1', 'X', 'П2'):
+        return x.get({'П1': '1', 'X': 'X', 'П2': '2'}[label])
+    if label.startswith(('ТБ ', 'ТМ ')):
+        line = label.split()[1]
+        return ((odds.get('ou') or {}).get(line) or {}).get('over' if label.startswith('ТБ') else 'under')
+    if label in ('ОБЗ', 'ОБЗ нет'):
+        return (odds.get('btts') or {}).get('yes' if label == 'ОБЗ' else 'no')
+    return None
+
+
+def live_market_probs(odds):
+    """Вероятности самой лайв-линии без маржи (для сверки с моделью). -> {label: p}"""
+    out = {}
+    x = (odds or {}).get('1x2') or {}
+    p = market.devig([x.get('1'), x.get('X'), x.get('2')])
+    if p:
+        out.update({'П1': p[0], 'X': p[1], 'П2': p[2]})
+    for line, sides in ((odds or {}).get('ou') or {}).items():
+        p = market.devig([sides.get('over'), sides.get('under')])
+        if p:
+            out[f'ТБ {line}'], out[f'ТМ {line}'] = p
+    b = (odds or {}).get('btts') or {}
+    p = market.devig([b.get('yes'), b.get('no')])
+    if p:
+        out['ОБЗ'], out['ОБЗ нет'] = p
+    return out
+
+
+def _cfg(name, default):
+    return float(getattr(Config, name, default))
+
+
+def evaluate(lh, la, hg, ag, period, elapsed, red_h=0, red_a=0, odds=None, top_n=5):
+    """Главная функция: -> {'outcomes': [...], 'best': строка-ставка или None}.
+    Строка: label, prob (%), fair_odds, odds, edge (%), market_prob (%), verdict, verdict_text."""
+    min_prob = _cfg('LIVE_PROBABLE_MIN_PROB', 60) / 100
+    min_edge = _cfg('LIVE_PROBABLE_MIN_EDGE', 3) / 100
+    max_edge = _cfg('LIVE_PROBABLE_MAX_EDGE', 15) / 100
+    max_gap = _cfg('LIVE_PROBABLE_MAX_GAP', 12) / 100
+    last_min = _cfg('LIVE_PROBABLE_LAST_MINUTE', 85)
+    dist = final_distribution(lh, la, hg, ag, period, elapsed, red_h, red_a)
+    probs = outcome_probs(dist, hg, ag)
+    mkt = live_market_probs(odds)
+    minute = int(elapsed or 0) if period != 'HT' else 45
+    rows = []
+    for label, p in probs.items():
+        if p < 0.02 or p > MAX_SHOW_PROB:   # почти решённые исходы (кэф < 1.07) не показываем
+            continue
+        o = live_price(odds, label)
+        edge = (p * o - 1) if o and o > 1.0 else None
+        mp = mkt.get(label)
+        if edge is None:
+            v = 'no_price'
+        elif edge > max_edge:
+            v = 'suspicious'
+        elif edge < min_edge:
+            v = 'low_price'
+        elif p < min_prob:
+            v = 'low_prob'
+        elif red_h or red_a:
+            v = 'red'
+        elif period == '2H' and minute > last_min:
+            v = 'late'
+        elif mp is not None and abs(p - mp) > max_gap:
+            v = 'disagree'
+        else:
+            v = 'bet'
+        rows.append({'label': label, 'prob': round(p * 100, 1), 'fair_odds': round(1 / p, 2),
+                     'odds': round(o, 2) if o else None,
+                     'edge': round(edge * 100, 1) if edge is not None else None,
+                     'market_prob': round(mp * 100, 1) if mp is not None else None,
+                     'verdict': v, 'verdict_text': VERDICT_TEXT[v]})
+    rows.sort(key=lambda r: -r['prob'])
+    best = max((r for r in rows if r['verdict'] == 'bet'), key=lambda r: r['prob'], default=None)
+    top = rows[:max(int(top_n), 1)]
+    if best and best not in top:
+        top.append(best)
+    return {'outcomes': top, 'best': best}
+
+
+# ------------------------------------------------------------
+# предматчевая сила команд
+# ------------------------------------------------------------
+def lambdas_from_probs(p_home, p_away, p_over25):
+    from botcore.probable import derived_probabilities
+    d = derived_probabilities(p_home, p_away, p_over25)
+    return round(d['lambda_home'], 4), round(d['lambda_away'], 4)
+
+
+def pre_from_line_watch(fid):
+    """Последний замер Pinnacle до начала (botcore/line_watch). -> {'lh','la','source'} или None."""
+    from botcore import line_watch
+    rec = line_watch._load().get(str(fid))
+    if not rec or not rec.get('points'):
+        return None
+    ko = rec.get('ts') or 0
+    pts = [p for p in rec['points'] if not ko or p[0] <= ko] or rec['points'][:1]
+    last = pts[-1]
+    x = market.devig([last[1], last[2], last[3]])
+    ou = market.devig([last[4], last[5]])
+    if not x or not ou:
+        return None
+    lh, la = lambdas_from_probs(x[0], x[2], ou[0])
+    return {'lh': lh, 'la': la, 'source': 'Pinnacle'}
+
+
+def pre_from_odds(fid, request):
+    """Предматчевая линия /odds?fixture (Pinnacle без маржи, иначе консенсус). -> dict или None."""
+    data = request('/odds', {'fixture': fid})
+    books = []
+    for item in (data or {}).get('response') or []:
+        books.extend(item.get('bookmakers') or [])
+    if not books:
+        return None
+    from botcore.football_api import football_api
+    fair = market.fair_probabilities(football_api._extract_best_odds(books))
+    if '1x2' not in fair or 'ou25' not in fair:
+        return None
+    p = fair['1x2']['probs']
+    lh, la = lambdas_from_probs(p['home'], p['away'], fair['ou25']['probs']['over25'])
+    return {'lh': lh, 'la': la, 'source': fair['1x2'].get('source') or 'консенсус'}
+
+
+# ------------------------------------------------------------
+# задача: лайв-оценка + бумажный журнал
+# ------------------------------------------------------------
+_path = None
+_lock = Lock()
+KEEP_DAYS = 45
+_FINISHED = ('FT', 'AET', 'PEN')
+_DEAD = ('PST', 'CANC', 'ABD', 'AWD', 'WO')
+FRESH_S = 8 * 60          # оценка на карточке считается свежей столько секунд
+PER_FIXTURE_MAX = 10
+
+
+def set_path(p):
+    global _path
+    _path = p
+
+
+def _file():
+    return _path or os.path.join(DATA_DIR, 'live_probable.json')
+
+
+def _load():
+    try:
+        with open(_file(), encoding='utf-8') as fh:
+            d = json.load(fh)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save(d):
+    with _lock:
+        tmp = _file() + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump(d, fh, ensure_ascii=False)
+        os.replace(tmp, _file())
+
+
+def red_cards(fixture):
+    """Красные (включая вторую жёлтую) по командам из events ответа /fixtures. -> (h, a)"""
+    hid = ((fixture.get('teams') or {}).get('home') or {}).get('id')
+    h = a = 0
+    for e in fixture.get('events') or []:
+        if e.get('type') == 'Card' and str(e.get('detail')) in ('Red Card', 'Second Yellow card'):
+            if (e.get('team') or {}).get('id') == hid:
+                h += 1
+            else:
+                a += 1
+    return h, a
+
+
+def _api():
+    from botcore.football_api import football_api
+    return football_api._make_request
+
+
+def _live_odds_map(request, parse_live):
+    """Все лайв-кэфы одним запросом /odds/live -> {fid: odds}."""
+    out = {}
+    data = request('/odds/live', {})
+    for item in (data or {}).get('response') or []:
+        fid = str(((item.get('fixture') or {}).get('id')))
+        try:
+            out[fid] = parse_live({'response': [item]})[0]
+        except Exception:
+            continue
+    return out
+
+
+def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None):
+    """Один проход (каждые LIVE_PROBABLE_MINUTES). -> число новых бумажных сигналов."""
+    request = request or _api()
+    if parse_live is None:
+        from botcore.ht_stats import _parse_live_odds as parse_live
+    pre_fetch = pre_fetch or (lambda fid: pre_from_line_watch(fid) or pre_from_odds(fid, request))
+    now_ts = now_ts if now_ts is not None else time.time()
+    from botcore.late85 import league_ids
+    data = _load()
+    new_picks = 0
+
+    live = request('/fixtures', {'live': '-'.join(str(x) for x in league_ids())})
+    fixtures = [f for f in (live or {}).get('response') or []
+                if ((f.get('fixture') or {}).get('status') or {}).get('short') in ('1H', 'HT', '2H')]
+    odds_map = _live_odds_map(request, parse_live) if fixtures else {}
+    if fixtures and not odds_map:
+        # общий запрос пустой (ошибка/лимит): по одному матчу, не больше PER_FIXTURE_MAX за проход
+        for f in fixtures[:PER_FIXTURE_MAX]:
+            fid = str((f.get('fixture') or {}).get('id'))
+            try:
+                odds_map[fid] = parse_live(request('/odds/live', {'fixture': fid}))[0]
+            except Exception as e:
+                logger.debug(f"live_probable odds {fid}: {e}")
+    for f in fixtures:
+        fx = f.get('fixture') or {}
+        fid = str(fx.get('id'))
+        st = fx.get('status') or {}
+        g = f.get('goals') or {}
+        if g.get('home') is None:
+            continue
+        rec = data.get(fid)
+        if rec is None:
+            t = f.get('teams') or {}
+            rec = data[fid] = {'home': (t.get('home') or {}).get('name'), 'away': (t.get('away') or {}).get('name'),
+                               'league': (f.get('league') or {}).get('id'), 'ts': int(now_ts),
+                               'pre': None, 'pre_tries': 0, 'picks': {}, 'ft': None}
+        if rec['pre'] is None and rec.get('pre_tries', 0) < 2:
+            rec['pre_tries'] = rec.get('pre_tries', 0) + 1
+            try:
+                rec['pre'] = pre_fetch(fid)
+            except Exception as e:
+                logger.warning(f"live_probable pre {fid}: {e}")
+        if not rec['pre']:
+            continue
+        hg, ag = int(g['home']), int(g['away'])
+        rh, ra = red_cards(f)
+        odds = odds_map.get(fid) or {}
+        res = evaluate(rec['pre']['lh'], rec['pre']['la'], hg, ag, st.get('short'), st.get('elapsed'), rh, ra, odds)
+        rec['last'] = {'ts': int(now_ts), 'period': st.get('short'), 'minute': st.get('elapsed'),
+                       'score': [hg, ag], 'red': [rh, ra], 'has_odds': bool(odds),
+                       'outcomes': res['outcomes'], 'pre_source': rec['pre'].get('source')}
+        b = res['best']
+        if b and b['label'] not in rec['picks'] and getattr(Config, 'LIVE_PROBABLE_PAPER_ENABLED', True):
+            rec['picks'][b['label']] = {'ts': int(now_ts), 'minute': st.get('elapsed'), 'period': st.get('short'),
+                                        'score': [hg, ag], 'odds': b['odds'], 'prob': b['prob'], 'edge': b['edge'],
+                                        'result': None}
+            new_picks += 1
+            logger.info(f"🎲 Лайв-исход (бумага): {rec['home']}–{rec['away']} {hg}:{ag} {st.get('elapsed')}' "
+                        f"{b['label']} @ {b['odds']} p={b['prob']}% перевес {b['edge']}%")
+
+    # итог: матчи, которые закончились или пропали из live
+    live_ids = {str((f.get('fixture') or {}).get('id')) for f in fixtures}
+    pend = [fid for fid, r in data.items() if r.get('picks') and r.get('ft') is None and fid not in live_ids][:20]
+    if pend:
+        resp = request('/fixtures', {'ids': '-'.join(pend)})
+        for f in (resp or {}).get('response') or []:
+            fid = str((f.get('fixture') or {}).get('id'))
+            short = ((f.get('fixture') or {}).get('status') or {}).get('short')
+            g = f.get('goals') or {}
+            if fid not in data:
+                continue
+            if short in _FINISHED and g.get('home') is not None:
+                ft = [int(g['home']), int(g['away'])]
+                # основное время: при AET/PEN берём счёт после 90 минут
+                ftb = (f.get('score') or {}).get('fulltime') or {}
+                if short != 'FT' and ftb.get('home') is not None:
+                    ft = [int(ftb['home']), int(ftb['away'])]
+                settle_record(data[fid], ft)
+            elif short in _DEAD:
+                data[fid]['ft'] = 'void'
+    cutoff = now_ts - KEEP_DAYS * 86400
+    for fid in [k for k, r in data.items() if (r.get('ts') or 0) < cutoff
+                or (not r.get('picks') and (r.get('ts') or 0) < now_ts - 86400)]:
+        del data[fid]
+    _save(data)
+    return new_picks
+
+
+def settle_record(rec, ft):
+    from botcore.live_extras import bet_status
+    rec['ft'] = ft
+    for label, pk in (rec.get('picks') or {}).items():
+        st = bet_status(label, ft[0], ft[1], is_final=True)
+        pk['result'] = (st or {}).get('state')
+
+
+def cards_for(fids, now_ts=None):
+    now_ts = now_ts if now_ts is not None else time.time()
+    data = _load()
+    out = {}
+    for fid in fids:
+        rec = data.get(str(fid))
+        if rec and rec.get('last') and now_ts - rec['last']['ts'] <= FRESH_S:
+            b = dict(rec['last'])
+            b['paper'] = [{'label': k, **v} for k, v in (rec.get('picks') or {}).items()]
+            out[fid] = b
+    return out
+
+
+def paper_report(days=30, now_ts=None):
+    """Итоги бумажных лайв-сигналов: сколько, проходимость против ожидаемой, ROI."""
+    now_ts = now_ts if now_ts is not None else time.time()
+    since = now_ts - days * 86400
+    rows = []
+    for fid, rec in _load().items():
+        for label, pk in (rec.get('picks') or {}).items():
+            if pk.get('ts', 0) >= since:
+                rows.append({'fixture_id': fid, 'home': rec.get('home'), 'away': rec.get('away'),
+                             'label': label, **pk})
+    done = [r for r in rows if r.get('result') in ('won', 'lost')]
+    n = len(done)
+    hits = sum(1 for r in done if r['result'] == 'won')
+    pnl = sum((r['odds'] - 1) if r['result'] == 'won' else -1 for r in done)
+
+    def grp(pred):
+        g = [r for r in done if pred(r)]
+        if not g:
+            return None
+        w = sum(1 for r in g if r['result'] == 'won')
+        return {'n': len(g), 'hit_rate': round(w / len(g) * 100, 1),
+                'expected': round(sum(r['prob'] for r in g) / len(g), 1),
+                'roi': round(sum((r['odds'] - 1) if r['result'] == 'won' else -1 for r in g) / len(g) * 100, 1)}
+    rows.sort(key=lambda r: -r.get('ts', 0))
+    return {
+        'days': days, 'n': n, 'pending': len(rows) - n, 'hits': hits,
+        'hit_rate': round(hits / n * 100, 1) if n else None,
+        'expected_hit_rate': round(sum(r['prob'] for r in done) / n, 1) if n else None,
+        'avg_odds': round(sum(r['odds'] for r in done) / n, 2) if n else None,
+        'roi': round(pnl / n * 100, 1) if n else None,
+        'by_time': {'1-й тайм': grp(lambda r: r.get('period') == '1H'),
+                    'перерыв–70\'': grp(lambda r: r.get('period') in ('HT', '2H') and (r.get('minute') or 0) <= 70),
+                    '71–85\'': grp(lambda r: r.get('period') == '2H' and (r.get('minute') or 0) > 70)},
+        'target': 100, 'recent': rows[:30],
+    }

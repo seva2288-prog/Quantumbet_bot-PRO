@@ -710,7 +710,32 @@ function renderLiveExtras(m) {
         h += `<div style="font-size:11px;margin-top:6px;padding:6px 8px;border-radius:10px;border:1px solid ${l.value ? 'rgba(251,191,36,0.6)' : 'var(--border-color)'};">
             ${l.value ? '🔥 <b>Сигнал 85\'</b>' : '⏱ 85\''}: фаворит (${l.fav === 'home' ? 'хозяева' : 'гости'}) — ${state}. ${price}${l.value ? ` ≥ ${Number(l.threshold).toFixed(2)}` : ''}</div>`;
     }
+    h += liveProbableHtml(m.live_probable, m.fixture_id);
     h += liveEventsHtml(m.events, m.home, m.away);
     h += liveStatsHtml(m.stats, m.home, m.away, m.fixture_id);
     return h;
+}
+
+// «Вероятные исходы» в лайве: модель по счёту, минуте и красным + лайв-кэф
+const liveProbOpen = new Set();
+function liveProbableHtml(lp, fid) {
+    if (!lp || !(lp.outcomes || []).length) return '';
+    const best = lp.outcomes.find(r => r.verdict === 'bet');
+    const rows = lp.outcomes.map(r => {
+        const mark = r.verdict === 'bet' ? '✅' : r.verdict === 'suspicious' || r.verdict === 'disagree' ? '⚠️' : '▫️';
+        const price = r.odds ? ` @ <b>${Number(r.odds).toFixed(2)}</b>` : '';
+        const edge = r.edge != null ? ` <span style="color:${r.edge >= 0 ? 'var(--emerald-400)' : 'var(--text-tertiary)'};">${r.edge > 0 ? '+' : ''}${r.edge}%</span>` : '';
+        return `<div title="${escapeHtml(r.verdict_text)}">${mark} ${escapeHtml(r.label)} — <b>${r.prob}%</b>
+            <span style="color:var(--text-tertiary);">(честный ${Number(r.fair_odds).toFixed(2)})</span>${price}${edge}</div>`;
+    }).join('');
+    const paper = (lp.paper || []).map(p => `${escapeHtml(p.label)} @ ${Number(p.odds).toFixed(2)} на ${escapeHtml(String(p.minute))}'`).join(', ');
+    const red = (lp.red || [0, 0]).some(x => x) ? ' · есть удаление' : '';
+    const noOdds = lp.has_odds ? '' : ' · лайв-кэфов нет';
+    const key = String(fid);
+    return `<details class="live-prob" style="margin-top:6px;font-size:11px;padding:6px 8px;border-radius:10px;border:1px solid ${best ? 'rgba(52,211,153,0.55)' : 'var(--border-color)'};"
+        ${liveProbOpen.has(key) ? 'open' : ''} ontoggle="this.open ? liveProbOpen.add('${key}') : liveProbOpen.delete('${key}')">
+        <summary style="cursor:pointer;">🎲 <b>Вероятные исходы</b>${best ? ` · ✅ <b>${escapeHtml(best.label)} @ ${Number(best.odds).toFixed(2)}</b> (${best.prob}%)` : ` · ${escapeHtml(lp.outcomes[0].label)} ${lp.outcomes[0].prob}%`}</summary>
+        <div style="line-height:1.6;margin-top:4px;">${rows}</div>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">По линии Pinnacle до матча, счёту и минуте${red}${noOdds}. ✅ — вероятность от 60% и лайв-кэф выше честного на 3%+. Лайв-кэфы с большой маржой и задержкой: сигналы пока ведутся на бумаге.${paper ? ' Записано: ' + paper + '.' : ''}</div>
+    </details>`;
 }

@@ -1,0 +1,165 @@
+# -*- coding: utf-8 -*-
+"""«Вероятные исходы» в лайве: модель по счёту/минуте/красным, вердикт, задача и бумажный журнал. Без сети."""
+import pytest
+
+from botcore import late85, line_watch, live_extras, live_probable as lp, my_bets
+
+
+@pytest.fixture(autouse=True)
+def tmp_files(tmp_path):
+    lp.set_path(str(tmp_path / 'lp.json'))
+    line_watch.set_path(str(tmp_path / 'line.json'))
+    late85.set_path(str(tmp_path / 'l85.json'))
+    my_bets.set_db_path(str(tmp_path / 'my.db'))
+    yield
+    lp.set_path(None)
+    line_watch.set_path(None)
+
+
+def test_remaining_steps():
+    assert lp.remaining_steps('HT', 45)[0] == (46, 1.0)
+    assert lp.remaining_steps('1H', 45)[:2] == [(45, 0.5), (46, 1.0)]
+    assert lp.remaining_steps('1H', 20)[0] == (20, 0.5) and lp.remaining_steps('1H', 20)[-1] == (90, 1.0)
+    assert lp.remaining_steps('2H', 93) == [(90, 0.5)]
+    assert lp.remaining_steps('FT', 90) == []
+    full = sum(lp.minute_share(m) for m in range(1, 91))
+    assert abs(full - 1.0) < 0.01
+
+
+def test_distribution_matches_prematch_total():
+    dist = lp.final_distribution(1.5, 1.2, 0, 0, 'NS', 0)
+    assert abs(sum(dist.values()) - 1) < 1e-6
+    mean = sum((h + a) * p for (h, a), p in dist.items())
+    assert 2.55 < mean < 2.85          # ≈ λ1 + λ2 с небольшими поправками на счёт
+
+
+def test_outcomes_late_lead():
+    dist = lp.final_distribution(1.4, 1.2, 1, 0, '2H', 88)
+    pr = lp.outcome_probs(dist, 1, 0)
+    assert pr['П1'] > 0.85 and pr['1X'] > 0.95
+    assert 'ТБ 1.5' in pr and 'ТБ 0.5' not in pr         # решённые линии не считаем
+    assert 'ОБЗ' in pr
+    pr2 = lp.outcome_probs(lp.final_distribution(1.4, 1.2, 1, 1, '2H', 60), 1, 1)
+    assert 'ОБЗ' not in pr2                               # обе уже забили
+
+
+def test_red_card_shifts_probabilities():
+    base = lp.outcome_probs(lp.final_distribution(1.4, 1.2, 0, 0, '1H', 30), 0, 0)
+    red = lp.outcome_probs(lp.final_distribution(1.4, 1.2, 0, 0, '1H', 30, red_h=1), 0, 0)
+    assert red['П1'] < base['П1'] - 0.08 and red['П2'] > base['П2'] + 0.08
+
+
+def _odds_for(label_price):
+    o = {'1x2': {}, 'ou': {}, 'btts': {}}
+    for label, price in label_price.items():
+        if label in ('П1', 'X', 'П2'):
+            o['1x2'][{'П1': '1', 'X': 'X', 'П2': '2'}[label]] = price
+        elif label.startswith(('ТБ', 'ТМ')):
+            o['ou'].setdefault(label.split()[1], {})['over' if label.startswith('ТБ') else 'under'] = price
+    return o
+
+
+def _fair(label, *args, **kw):
+    pr = lp.outcome_probs(lp.final_distribution(*args, **kw), args[2], args[3])
+    return pr[label]
+
+
+def test_evaluate_verdicts():
+    args = (1.4, 1.2, 1, 0, '2H', 70)
+    p = _fair('ТМ 2.5', *args)
+    assert p > 0.6
+    over = 1 / (1 - p) * 0.95               # линия «как у конторы», маржа ~5%
+    # кэф на ТМ 2.5 выше честного на 6%
+    odds = _odds_for({'ТМ 2.5': round(1.06 / p, 2), 'ТБ 2.5': round(over, 2)})
+    res = lp.evaluate(*args, odds=odds)
+    row = next(r for r in res['outcomes'] if r['label'] == 'ТМ 2.5')
+    assert row['verdict'] == 'bet' and res['best']['label'] == 'ТМ 2.5'
+    assert 5 <= row['edge'] <= 7
+    # удаление: только для справки
+    p_red = _fair('ТМ 2.5', *args, red_h=1)
+    res = lp.evaluate(*args, red_h=1, odds=_odds_for({'ТМ 2.5': round(1.06 / p_red, 2), 'ТБ 2.5': 3.0}))
+    assert next(r for r in res['outcomes'] if r['label'] == 'ТМ 2.5')['verdict'] == 'red' and res['best'] is None
+    # после 85'
+    late = (1.4, 1.2, 1, 1, '2H', 87)
+    p_late = _fair('ТМ 2.5', *late)
+    res = lp.evaluate(*late, odds=_odds_for({'ТМ 2.5': round(1.06 / p_late, 2), 'ТБ 2.5': 8.0}))
+    assert next(r for r in res['outcomes'] if r['label'] == 'ТМ 2.5')['verdict'] == 'late'
+    # перевес 30%: подозрительно
+    res = lp.evaluate(*args, odds=_odds_for({'ТМ 2.5': round(1.3 / p, 2)}))
+    assert next(r for r in res['outcomes'] if r['label'] == 'ТМ 2.5')['verdict'] == 'suspicious'
+    # лайв-линия видит матч совсем иначе
+    res = lp.evaluate(*args, odds=_odds_for({'ТМ 2.5': round(1.06 / p, 2), 'ТБ 2.5': 1.25}))
+    assert next(r for r in res['outcomes'] if r['label'] == 'ТМ 2.5')['verdict'] == 'disagree'
+    # без кэфов
+    res = lp.evaluate(*args, odds={})
+    assert all(r['verdict'] == 'no_price' for r in res['outcomes']) and res['best'] is None
+
+
+def _fixture(fid, short, el, h, a, events=None):
+    return {'fixture': {'id': fid, 'status': {'short': short, 'elapsed': el}},
+            'league': {'id': 39}, 'teams': {'home': {'id': 1, 'name': 'Home'}, 'away': {'id': 2, 'name': 'Away'}},
+            'goals': {'home': h, 'away': a}, 'score': {'fulltime': {'home': h, 'away': a}}, 'events': events or []}
+
+
+def test_job_records_and_settles_paper_pick():
+    args = (1.4, 1.2, 1, 0, '2H', 70)
+    p = _fair('ТМ 2.5', *args)
+    live_odds = _odds_for({'ТМ 2.5': round(1.06 / p, 2), 'ТБ 2.5': round(1 / (1 - p) * 0.95, 2)})
+    state = {'fx': [_fixture(101, '2H', 70, 1, 0)], 'ids': []}
+
+    def request(ep, params):
+        if ep == '/fixtures' and 'live' in params:
+            return {'response': state['fx']}
+        if ep == '/odds/live':
+            return {'response': [{'fixture': {'id': 101}, 'odds': []}]}
+        if ep == '/fixtures' and 'ids' in params:
+            return {'response': state['ids']}
+        return {}
+
+    n = lp.live_probable_job(request=request, parse_live=lambda r: (live_odds, []),
+                             pre_fetch=lambda fid: {'lh': 1.4, 'la': 1.2, 'source': 'Pinnacle'}, now_ts=1000)
+    assert n == 1
+    cards = lp.cards_for([101], now_ts=1100)
+    assert cards[101]['outcomes'] and cards[101]['paper'][0]['label'] == 'ТМ 2.5'
+    assert lp.cards_for([101], now_ts=1000 + lp.FRESH_S + 1) == {}
+    # повторный проход не дублирует сигнал
+    assert lp.live_probable_job(request=request, parse_live=lambda r: (live_odds, []),
+                                pre_fetch=lambda fid: None, now_ts=1200) == 0
+    # матч закончился 2:0 -> ТМ 2.5 зашла
+    state['fx'] = []
+    state['ids'] = [_fixture(101, 'FT', 90, 2, 0)]
+    lp.live_probable_job(request=request, parse_live=lambda r: (live_odds, []), now_ts=1300)
+    rep = lp.paper_report(days=30, now_ts=1400)
+    assert rep['n'] == 1 and rep['hits'] == 1 and rep['roi'] > 0
+    assert rep['recent'][0]['result'] == 'won'
+
+
+def test_red_cards_from_events():
+    ev = [{'type': 'Card', 'detail': 'Red Card', 'team': {'id': 2}},
+          {'type': 'Card', 'detail': 'Yellow Card', 'team': {'id': 1}},
+          {'type': 'Card', 'detail': 'Second Yellow card', 'team': {'id': 1}}]
+    assert lp.red_cards(_fixture(1, '2H', 50, 0, 0, ev)) == (1, 1)
+
+
+def test_pre_from_line_watch():
+    line_watch._save({'5': {'ts': 2000, 'points': [[1000, 2.0, 3.6, 3.9, 1.9, 1.95],
+                                                   [3000, 1.5, 4.5, 7.0, 1.6, 2.4]]}}, 2000)
+    pre = lp.pre_from_line_watch(5)
+    assert pre['source'] == 'Pinnacle' and pre['lh'] > pre['la']      # точка после начала не берётся
+    assert pre['lh'] + pre['la'] < 3.0
+
+
+def test_enrich_live_adds_block():
+    args = (1.4, 1.2, 0, 0, '1H', 20)
+    lp._save({'7': {'home': 'H', 'away': 'A', 'ts': 10, 'picks': {},
+                    'last': {'ts': 10 ** 10, 'period': '1H', 'minute': 20, 'score': [0, 0], 'red': [0, 0],
+                             'has_odds': False, 'outcomes': lp.evaluate(*args)['outcomes']}}})
+    items = [{'fixture_id': 7, 'is_live': False, 'score': None}]
+    import time
+    orig = time.time
+    try:
+        time.time = lambda: 10 ** 10 + 5
+        live_extras.enrich_live(items, request=lambda *a: {})
+    finally:
+        time.time = orig
+    assert items[0]['live_probable']['outcomes']
