@@ -63,6 +63,7 @@ __all__ = [
     'webhook',
     'api_trigger_search',
     'api_search_status',
+    'auto_search_job',
 ]
 
 
@@ -677,3 +678,26 @@ def api_search_status():
         'started_at': None,
         'elapsed_seconds': 0,
     }), 200
+
+
+# ============================================================
+# АВТОПОИСК ПО РАСПИСАНИЮ (то же, что /update)
+# ============================================================
+def auto_search_job():
+    """Полный поиск: матчи дня + все стратегии + сигналы/CLV/автоставки.
+    Пропускается, если поиск уже идёт (/update или кнопка в приложении)."""
+    global search_running, search_state
+    if search_running:
+        logger.info("⏭️ Автопоиск пропущен: поиск уже идёт")
+        return 'busy'
+    search_running = True
+    search_state = {'start_time': datetime.now()}
+    try:
+        matches = get_matches_with_factors()
+        top = find_top_matches_with_tm25(matches) if matches else []
+        n = len(top or [])
+        send_telegram(f"🤖 <b>Автопоиск</b>: матчей {len(matches or [])}, сигналов {n}")
+        return n
+    finally:
+        search_running = False
+        search_state = {}
