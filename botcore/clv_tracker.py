@@ -201,7 +201,8 @@ def clv_by_fixture(fixture_ids):
                 chunk = fids[i:i + 500]
                 rows = c.execute(
                     "SELECT fixture_id, clv, close_odds, close_source, close_final, odds_taken"
-                    f" FROM clv_picks WHERE fixture_id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
+                    f" FROM clv_picks WHERE fixture_id IN ({','.join('?' * len(chunk))})"
+                    " AND source NOT LIKE 'paper\\_%' ESCAPE '\\'", chunk).fetchall()
                 for r in rows:
                     cur = out.get(r['fixture_id'])
                     if cur is None or (cur['clv'] is None and r['clv'] is not None):
@@ -382,6 +383,10 @@ def build_report(days=7, now=None):
         week = c.execute("SELECT * FROM clv_picks WHERE kickoff_utc >= ? AND kickoff_utc <= ?",
                          (since, _iso(now))).fetchall()
         allr = c.execute("SELECT * FROM clv_picks WHERE kickoff_utc <= ?", (_iso(now),)).fetchall()
+    # бумажные стратегии (botcore/paper.py) не ставятся: в итогах их нет, только отдельный блок
+    paper_all = [r for r in allr if str(r['source']).startswith('paper_')]
+    week = [r for r in week if not str(r['source']).startswith('paper_')]
+    allr = [r for r in allr if not str(r['source']).startswith('paper_')]
     d0 = (now - timedelta(days=days)).astimezone(MSK).strftime('%d.%m')
     d1 = now.astimezone(MSK).strftime('%d.%m')
     s = _summary(week)
@@ -417,6 +422,16 @@ def build_report(days=7, now=None):
     msg += ["", f"<b>За всё время:</b> {sa['n']} ст. | CLV {_fmt(sa['avg_clv'])} "
                 f"({sa['n_clv']} замеров) | ROI {_fmt(sa['roi'])} ({sa['n_settled']})",
             _verdict(sa),
+            ]
+    if paper_all:
+        from botcore.paper import NAMES
+        groups = {}
+        for r in paper_all:
+            groups.setdefault(r['source'], []).append(r)
+        msg += ["", "<b>Бумажные стратегии (без ставок, за всё время):</b>"]
+        for name, rs in sorted(groups.items()):
+            msg.append(_line(html.escape(NAMES.get(name, name)), _summary(rs)))
+    msg += [
             "", "<i>CLV = взятый кэф × справедливая вероятность Pinnacle без маржи перед стартом − 1. "
                 "Это ожидаемый ROI ставки; он сходится намного быстрее фактического.</i>"]
     return "\n".join(msg)

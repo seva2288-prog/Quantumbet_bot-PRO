@@ -162,7 +162,15 @@ def find_top_matches_with_tm25(matches):
 
     picks = list(lm_matches) + market_picks + probable_picks
 
-    # 4. Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала)
+    # 4. Бумажные стратегии (botcore/paper.py): только запись в CLV-трекер,
+    #    без сигналов, автоставок и кэша.
+    try:
+        from botcore import paper
+        paper.record_paper_picks(matches)
+    except Exception as e:
+        logger.exception(f"❌ Бумажные стратегии упали: {e}")
+
+    # 5. Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала)
     #    + сигнал в Telegram + автоставки + учёт CLV.
     try:
         picks = _persist_lm_picks(picks)
