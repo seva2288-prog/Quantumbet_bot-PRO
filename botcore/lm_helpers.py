@@ -179,10 +179,12 @@ _LIVE_BATCH = {'date': None, 'ts': 0.0, 'data': {}}
 
 
 def _fetch_live_batch(today_str):
-    """Все матчи дня одним запросом (память 15 сек — Live обновляется каждые 20 сек)."""
+    """Все матчи дня одним запросом (память 15 сек на дату — Live обновляется каждые 20 сек)."""
     now = time.time()
-    if _LIVE_BATCH['date'] == today_str and now - _LIVE_BATCH['ts'] < 15:
-        return _LIVE_BATCH['data']
+    by_date = _LIVE_BATCH.setdefault('by_date', {})
+    hit = by_date.get(today_str)
+    if hit and now - hit[0] < 15:
+        return hit[1]
     out = {}
     try:
         batch = football_api._make_request('/fixtures', {
@@ -196,7 +198,10 @@ def _fetch_live_batch(today_str):
             logger.info(f"📡 Live batch: {len(out)} матчей на {today_str}")
     except Exception as e:
         logger.error(f"Live batch error: {e}")
-        return _LIVE_BATCH['data'] if _LIVE_BATCH['date'] == today_str else {}
+        return hit[1] if hit else {}
+    for d in [d for d in by_date if d != today_str and now - by_date[d][0] > 3600]:
+        del by_date[d]
+    by_date[today_str] = (now, out)
     _LIVE_BATCH.update(date=today_str, ts=now, data=out)
     return out
 
