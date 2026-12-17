@@ -399,6 +399,8 @@ def api_snapshots_list():
             last_odds = {'1': 0, 'X': 0, '2': 0, '1X': 0, 'X2': 0}
             anomalies = []
 
+            # get_snapshots_since отдаёт новые сверху: первый по времени снимок — старт
+            snaps = sorted(snaps, key=lambda r: (r.get('created_at') or ''))
             for s in snaps:
                 sel = s.get('selection', '')
                 odd = s.get('odds', 0)
@@ -429,7 +431,7 @@ def api_snapshots_list():
                 'away': info['away'] or '?',
                 'league': info['league'] or '?',
                 'match_time': mt_value,
-                'snapshot_count': len(snaps),
+                'snapshot_count': len({r.get('created_at') for r in snaps if r.get('created_at')}),
                 'first_time': info['first_time'],
                 'last_time': info['last_time'],
                 'first': first_odds,
@@ -1156,6 +1158,9 @@ def api_snapshots_detail(fixture_id):
             if sel in history_map[t]['odds']:
                 history_map[t]['odds'][sel] = odd
             history_map[t]['bookmaker'] = bm
+
+        if not match_time or match_time == '?':
+            match_time = next((r.get('match_time') for r in rows if r.get('match_time')), None) or '?'
 
         history = sorted(history_map.values(), key=lambda x: x['created_at'])
         return jsonify({

@@ -90,7 +90,7 @@ function renderAnomalyStats(data) {
             </div>
         `;
         html += data.top_good.map(a => {
-            const selLabel = a.selection === '1' ? '1X' : a.selection;
+            const selLabel = snapSelLabel(a.selection);
             return `
                 <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-color);font-size:11px;">
                     <div style="flex:1;min-width:0;">
@@ -110,7 +110,7 @@ function renderAnomalyStats(data) {
             </div>
         `;
         html += data.top_bad.map(a => {
-            const selLabel = a.selection === '1' ? '1X' : a.selection;
+            const selLabel = snapSelLabel(a.selection);
             return `
                 <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-color);font-size:11px;">
                     <div style="flex:1;min-width:0;">
@@ -280,6 +280,11 @@ function renderSnapshots() {
     container.innerHTML = filtered.map(s => renderSnapshotCard(s)).join('');
 }
 
+// исходы снимков: '1'/'X'/'2' — исход матча, '1X'/'X2' — двойной шанс
+function snapSelLabel(sel) {
+    return { '1': 'П1', 'X': 'X', '2': 'П2', '1X': '1X', 'X2': 'X2' }[sel] || sel;
+}
+
 function renderSnapshotCard(s) {
     const hasAnomaly = s.anomalies && s.anomalies.length > 0;
     const first = s.first || {};
@@ -300,7 +305,7 @@ function renderSnapshotCard(s) {
         if (f > 0 && l > 0) pct = ((l / f) - 1) * 100;
         const pctClass = pct > 0.5 ? 'up' : pct < -0.5 ? 'down' : 'flat';
         const pctStr = pct !== 0 ? (pct > 0 ? '+' : '') + pct.toFixed(1) + '%' : '=';
-        const selLabel = sel === '1' ? '1X' : sel;
+        const selLabel = snapSelLabel(sel);
         return `
             <div class="snapshot-trend">
                 <span class="trend-label">${selLabel}</span>
@@ -314,7 +319,7 @@ function renderSnapshotCard(s) {
     let anomalyHtml = '';
     if (hasAnomaly) {
         anomalyHtml = s.anomalies.slice(0, 2).map(a => {
-            const selLabel = a.selection === '1' ? '1X' : a.selection;
+            const selLabel = snapSelLabel(a.selection);
             const isUp = a.trend > 0;
             return `<span style="display:inline-block;margin-right:6px;font-size:10px;color:var(--gold-400);">
                 🎯 ${selLabel}: ${a.first} → ${a.last} (${isUp ? '+' : ''}${a.trend}%)
@@ -527,20 +532,19 @@ function renderSnapshotChart(history) {
     const gridColor = isLight ? 'rgba(6, 78, 59, 0.06)' : 'rgba(52, 211, 153, 0.05)';
 
     const labels = history.map(h => {
-        try {
-            const dt = new Date(h.created_at);
-            return dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-        } catch { return '?'; }
+        const t = String(h.created_at || '');
+        // 'YYYY-MM-DD HH:MM:SS' -> 'дд.мм чч:мм'
+        return t.length >= 16 ? `${t.slice(8, 10)}.${t.slice(5, 7)} ${t.slice(11, 16)}` : '?';
     });
 
     const datasets = [
-        { label: '1X', data: history.map(h => h.odds['1'] || null),
+        { label: 'П1', data: history.map(h => h.odds['1'] || null),
           borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.08)',
           tension: 0.3, pointRadius: 3, pointHoverRadius: 6, spanGaps: true },
         { label: 'X', data: history.map(h => h.odds['X'] || null),
           borderColor: '#fbbf24', backgroundColor: 'rgba(251, 191, 36, 0.08)',
           tension: 0.3, pointRadius: 3, pointHoverRadius: 6, spanGaps: true },
-        { label: '2', data: history.map(h => h.odds['2'] || null),
+        { label: 'П2', data: history.map(h => h.odds['2'] || null),
           borderColor: '#f87171', backgroundColor: 'rgba(248, 113, 113, 0.08)',
           tension: 0.3, pointRadius: 3, pointHoverRadius: 6, spanGaps: true }
     ];
@@ -549,14 +553,14 @@ function renderSnapshotChart(history) {
     const hasX2 = history.some(h => h.odds['X2'] > 0);
     if (has1X) {
         datasets.push({
-            label: 'DC 1X', data: history.map(h => h.odds['1X'] || null),
+            label: '1X', data: history.map(h => h.odds['1X'] || null),
             borderColor: '#34d399', backgroundColor: 'rgba(52, 211, 153, 0.05)',
             borderDash: [5, 3], tension: 0.3, pointRadius: 2, pointHoverRadius: 5, spanGaps: true
         });
     }
     if (hasX2) {
         datasets.push({
-            label: 'DC X2', data: history.map(h => h.odds['X2'] || null),
+            label: 'X2', data: history.map(h => h.odds['X2'] || null),
             borderColor: '#60a5fa', backgroundColor: 'rgba(96, 165, 250, 0.05)',
             borderDash: [5, 3], tension: 0.3, pointRadius: 2, pointHoverRadius: 5, spanGaps: true
         });
@@ -595,7 +599,7 @@ function renderSnapshotStats(history) {
     const rows = ['1', 'X', '2', '1X', 'X2'].map(sel => {
         if (!stats[sel]) return '';
         const s = stats[sel];
-        const selLabel = sel === '1' ? '1X' : sel;
+        const selLabel = snapSelLabel(sel);
         const pctClass = s.pct > 0.5 ? 'up' : s.pct < -0.5 ? 'down' : 'flat';
         const pctStr = s.pct !== 0 ? (s.pct > 0 ? '+' : '') + s.pct.toFixed(1) + '%' : '=';
         const isDC = sel === '1X' || sel === 'X2';

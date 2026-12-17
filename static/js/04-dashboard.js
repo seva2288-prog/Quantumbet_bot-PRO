@@ -109,7 +109,7 @@ async function loadDashboardAnomalies() {
         card.style.display = 'block';
 
         container.innerHTML = data.anomalies.map(a => {
-            const selLabel = a.selection === '1' ? '1X' : (a.selection === 'X' ? 'X' : '2');
+            const selLabel = a.selection === '1' ? 'П1' : (a.selection === 'X' ? 'X' : 'П2');
             return `
                 <div class="snapshot-card has-anomaly" style="padding:10px;margin-bottom:8px;" onclick="openSnapshotFromAnomaly(${a.fixture_id})">
                     <div style="display:flex;justify-content:space-between;gap:8px;">
