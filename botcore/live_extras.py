@@ -9,6 +9,7 @@
    (голы, удаления, пенальти) — один запрос /fixtures?id= на идущий матч, кэш LIVE_DETAILS_TTL.
 4. Линия Pinnacle до матча (botcore/line_watch) — для графика, если старых снимков нет.
 5. Сигнал 85' (botcore/late85) — метка на карточке.
+6. «Вероятные исходы» в лайве (botcore/live_probable) — из последнего прохода задачи, без запросов к API.
 
 Все ошибки здесь глушатся: карточка без дополнений лучше, чем пустой экран Live.
 """
@@ -228,6 +229,12 @@ def enrich_live(items, request=None):
     except Exception as e:
         logger.warning(f"live late85: {e}")
         l85 = {}
+    try:
+        from botcore import live_probable
+        lp = live_probable.cards_for(fids)
+    except Exception as e:
+        logger.warning(f"live probable: {e}")
+        lp = {}
     details_left = MAX_DETAILS
     for m in items:
         fid = m.get('fixture_id')
@@ -250,6 +257,8 @@ def enrich_live(items, request=None):
         m['my_bets'] = my
         if fid in l85:
             m['late85'] = l85[fid]
+        if fid in lp:
+            m['live_probable'] = lp[fid]
         if not m.get('sparkline'):
             try:
                 pl = pinnacle_line(fid, label)

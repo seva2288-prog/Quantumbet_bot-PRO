@@ -323,6 +323,32 @@ async function loadPaperPage() {
     }).join('') + `<div style="font-size:10px;color:var(--text-tertiary);padding:0 4px 8px;">
         Решение по CLV, а не по прибыли: средний CLV от +1% и больше половины ставок лучше закрытия — кандидат в реальные ставки; CLV ниже 0 — отключаем.</div>`;
     loadPaperLineups();
+    loadPaperLive();
+}
+
+async function loadPaperLive() {
+    const box = document.getElementById('paperLive');
+    if (!box) return;
+    const d = await apiJson('/api/live_probable/paper?days=60&t=' + Date.now());
+    if (d.status !== 'ok') { box.innerHTML = `<div style="font-size:11px;">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    const pct = v => v == null ? '—' : v + '%';
+    const groups = Object.entries(d.by_time || {}).filter(([, g]) => g).map(([k, g]) =>
+        `<div class="bm-row"><span>${escapeHtml(k)}</span><span>${g.n} · ${g.hit_rate}% (ждали ${g.expected}%) · ROI <b style="color:${signColor(g.roi)};">${fmtSigned(g.roi)}</b></span></div>`).join('');
+    const recent = (d.recent || []).slice(0, 10).map(r => `<div class="bm-row">
+        <span>${escapeHtml(r.home || '')} – ${escapeHtml(r.away || '')} · ${escapeHtml(String(r.minute))}' ${escapeHtml((r.score || []).join(':'))} · ${escapeHtml(r.label)} @ ${fmtOdds(r.odds)} (${r.prob}%)</span>
+        <span>${r.result === 'won' ? '✅' : r.result === 'lost' ? '❌' : '⏳'}</span></div>`).join('');
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">Модель: линия Pinnacle до матча + счёт, минута, красные. Сигнал: вероятность от 60%, лайв-кэф выше честного на 3–15%, без удалений, до 85'. Проверка: проходимость должна быть не ниже ожидаемой, и ROI в плюсе на ${d.target}+ сигналах.</div>
+        <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
+            <div style="height:100%;width:${Math.min(100, Math.round(d.n / d.target * 100))}%;background:var(--emerald-400);"></div></div>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${d.n} из ${d.target} рассчитанных сигналов · ждут итога ${d.pending}</div>
+        <div class="tools-stats">
+            <div><b>${pct(d.hit_rate)}</b><span>прошло</span></div>
+            <div><b>${pct(d.expected_hit_rate)}</b><span>ждали по модели</span></div>
+            <div><b style="color:${signColor(d.roi)};">${fmtSigned(d.roi)}</b><span>ROI</span></div>
+            <div><b>${d.avg_odds ?? '—'}</b><span>средний кэф</span></div>
+        </div>
+        ${groups ? `<div style="margin-top:8px;">${groups}</div>` : ''}
+        ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние сигналы</div>${recent}</div>` : ''}`;
 }
 
 async function loadPaperLineups() {

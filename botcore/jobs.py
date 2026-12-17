@@ -312,8 +312,16 @@ def schedule_app_extras():
         replace_existing=True, max_instances=1,
         misfire_grace_time=120, coalesce=True
     )
+    if getattr(Config, 'LIVE_PROBABLE_ENABLED', True):
+        from botcore import live_probable
+        scheduler.add_job(
+            func=safe_job(live_probable.live_probable_job, "live_probable"),
+            trigger='interval', minutes=max(1, int(getattr(Config, 'LIVE_PROBABLE_MINUTES', 3))),
+            id='live_probable', replace_existing=True, max_instances=1,
+            misfire_grace_time=60, coalesce=True
+        )
     scheduler.start()
-    logger.info("📉 Линия Pinnacle и «Мои ставки»: задачи запущены")
+    logger.info("📉 Линия Pinnacle, «Мои ставки» и лайв-исходы: задачи запущены")
 
 
 MAX_BACKUPS = 1

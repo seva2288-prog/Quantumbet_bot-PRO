@@ -89,6 +89,15 @@ class Config:
     # Лайв-сигнал 85': уведомление в личку админа, когда фаворит ≥65% не ведёт к 85-й минуте.
     # Порог: лайв-кэф на ТБ (счёт + 0.5) выше честного по бэктесту (2.0–2.4).
     LATE85_ALERTS_ENABLED = os.getenv("LATE85_ALERTS_ENABLED", "true").lower() in ("1", "true", "yes")
+    # «Вероятные исходы» в лайве (botcore/live_probable.py): оценка каждые N минут + бумажный журнал
+    LIVE_PROBABLE_ENABLED = os.getenv("LIVE_PROBABLE_ENABLED", "true").lower() in ("1", "true", "yes")
+    LIVE_PROBABLE_PAPER_ENABLED = os.getenv("LIVE_PROBABLE_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
+    LIVE_PROBABLE_MINUTES = int(os.getenv("LIVE_PROBABLE_MINUTES", "3"))
+    LIVE_PROBABLE_MIN_PROB = float(os.getenv("LIVE_PROBABLE_MIN_PROB", "60"))
+    LIVE_PROBABLE_MIN_EDGE = float(os.getenv("LIVE_PROBABLE_MIN_EDGE", "3"))
+    LIVE_PROBABLE_MAX_EDGE = float(os.getenv("LIVE_PROBABLE_MAX_EDGE", "15"))
+    LIVE_PROBABLE_MAX_GAP = float(os.getenv("LIVE_PROBABLE_MAX_GAP", "12"))
+    LIVE_PROBABLE_LAST_MINUTE = int(os.getenv("LIVE_PROBABLE_LAST_MINUTE", "85"))
     LATE85_ODDS_MIN = float(os.getenv("LATE85_ODDS_MIN", "2.4"))
     MARKET_MAX_PICKS = int(os.getenv("MARKET_MAX_PICKS", "10"))
     MARKET_MIN_EDGE = float(os.getenv("MARKET_MIN_EDGE", "2"))    # %, минимальный перевес
