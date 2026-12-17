@@ -83,8 +83,13 @@ def profit_of(result, odds, stake):
 
 
 def add_bet(data, now=None):
-    """data: selection, odds, stake [, fixture_id, home, away, league, kickoff_ts, bookmaker, note]."""
+    """data: selection (или bet_type/label ставки бота), odds, stake
+    [, fixture_id, home, away, league, kickoff_ts | match_time 'дд.мм.гггг чч:мм' МСК, bookmaker, note]."""
+    from botcore import clv_tracker
     sel = str(data.get('selection') or '').strip()[:40]
+    if not sel and (data.get('bet_type') or data.get('label')):
+        sel = (clv_tracker.normalize_selection(data.get('bet_type'), data.get('label'))
+               or str(data.get('label') or '').strip()[:40])
     if not sel:
         raise ValueError('укажите исход')
     odds = _num(data.get('odds'), 'кэф', 1.01, 1000)
@@ -94,6 +99,9 @@ def add_bet(data, now=None):
     kick = None
     if str(data.get('kickoff_ts') or '').isdigit():
         kick = _iso(datetime.fromtimestamp(int(data['kickoff_ts']), timezone.utc))
+    elif data.get('match_time'):
+        k = clv_tracker.kickoff_from_msk(data['match_time'])
+        kick = _iso(k) if k else None
     home, away = str(data.get('home') or '')[:80], str(data.get('away') or '')[:80]
     if not fid and not (home or away):
         raise ValueError('выберите матч или впишите команды')

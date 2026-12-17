@@ -2069,6 +2069,25 @@
 </div>
 
 <!-- MODAL: MATCH DETAIL -->
+<div class="modal-overlay" id="quickBetModal" style="z-index:10001;" onclick="if(event.target===this) closeQuickBet()">
+    <div class="modal">
+        <div class="modal-header">
+            <h3>✅ Поставил</h3>
+            <button class="modal-close" onclick="closeQuickBet()">✕</button>
+        </div>
+        <div id="qbTitle" style="font-weight:700;margin-bottom:8px;"></div>
+        <div id="qbSelections" class="tools-chips" style="margin-bottom:8px;"></div>
+        <input id="qbCustomSel" class="tools-input" type="text" placeholder="Другой исход" style="width:100%;margin-bottom:8px;" oninput="renderQbSelections()">
+        <div class="tools-grid">
+            <label>Кэф<input id="qbOdds" class="tools-input" type="text" inputmode="decimal" oninput="qbRecalcStake(false)"></label>
+            <label>Сумма<input id="qbStake" class="tools-input" type="text" inputmode="decimal"></label>
+            <label style="grid-column:1/-1;">Контора<input id="qbBook" class="tools-input" type="text" placeholder="необязательно"></label>
+        </div>
+        <div id="qbStakeHint" style="font-size:10px;color:var(--text-tertiary);margin-top:6px;"></div>
+        <button class="btn btn-primary" onclick="saveQuickBet()" style="width:100%;margin-top:10px;padding:9px;">💾 Записать</button>
+    </div>
+</div>
+
 <div class="modal-overlay" id="matchDetailModal">
     <div class="modal">
         <div class="modal-header">
@@ -2178,7 +2197,7 @@
 <script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/05-cards.js') }}?v=25"></script>
-<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=25"></script>
+<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=26"></script>
 <script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/09-x2.js') }}?v=24"></script>
@@ -2187,7 +2206,7 @@
 <script src="{{ url_for('static', filename='js/12-settings-pwa.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/13-anomalies-init.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/14-today-calendar.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=26"></script>
-<script src="{{ url_for('static', filename='js/16-extras.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/15-tools.js') }}?v=27"></script>
+<script src="{{ url_for('static', filename='js/16-extras.js') }}?v=2"></script>
 </body>
 </html>   

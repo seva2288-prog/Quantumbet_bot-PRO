@@ -86,7 +86,8 @@ async function loadBestOdds(fid, boxId) {
         const b = s.best;
         const edge = s.edge != null ? `<span style="color:${signColor(s.edge)};font-weight:700;">${fmtSigned(s.edge)}</span>` : '';
         const eqNote = s.equivalent_better ? `<div style="font-size:10px;color:var(--gold-400,#fbbf24);margin-top:2px;">На форе кэф выше на ${s.equivalent_better}%, расчёт тот же</div>` : '';
-        const rows = s.rows.map(r => `<div class="bm-row${b && r.bm === b.bm && r.market === b.market ? ' best' : ''}">
+        const rows = s.rows.map(r => `<div class="bm-row${b && r.bm === b.bm && r.market === b.market ? ' best' : ''}" style="cursor:pointer;"
+            onclick="quickBetFromBest(${Number(fid)}, '${escapeHtml(s.selection)}', ${r.odds}, '${escapeHtml(r.bm).replace(/'/g, '&#39;')}', ${s.prob || 'null'})">
             <span>${escapeHtml(r.bm)}${r.equivalent ? ' · <i>' + escapeHtml(r.market) + '</i>' : ''}${r.sharp ? ' · <i>шарп</i>' : ''}${r.stale ? ' · <i style="color:var(--red-400);">устарел?</i>' : ''}</span>
             <b>${fmtOdds(r.odds)}</b></div>`).join('');
         return `<details class="dm-detail-sel" style="margin-bottom:4px;">
@@ -99,7 +100,7 @@ async function loadBestOdds(fid, boxId) {
         </details>`;
     }).join('');
     box.innerHTML = title + (items || '<div style="font-size:11px;color:var(--text-tertiary);">Нет кэфов</div>') +
-        `<div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">Равные рынки: П1 = фора 1 (−0.5), 1Х = фора 1 (+0.5), то же для гостей. Честный кэф — Pinnacle без маржи. Нажмите на исход, чтобы увидеть все конторы.</div>`;
+        `<div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">Равные рынки: П1 = фора 1 (−0.5), 1Х = фора 1 (+0.5), то же для гостей. Честный кэф — Pinnacle без маржи. Нажмите на исход, чтобы увидеть все конторы, на контору — чтобы записать ставку.</div>`;
 }
 
 function lineupPicksHtml(picks) {
@@ -334,4 +335,118 @@ async function loadPaperLineups() {
             : `<div style="font-size:11px;color:var(--text-secondary);margin-top:3px;">Нет из основы: ${escapeHtml(e.home)} ${e.r_home ?? '—'}, ${escapeHtml(e.away)} ${e.r_away ?? '—'}</div>`}
         ${lineupPicksHtml(e.picks)}
     </div>`).join('');
+}
+
+// ------------------------------------------------------------
+// «Поставил»: ставка в «Мои ставки» одним нажатием (исход, кэф, сумма по Келли уже заполнены)
+// ------------------------------------------------------------
+let qbCtx = null;               // матч и ставка, из которых открыли окно
+let qbSel = 'П1';
+const QB_STAKE_KEY = 'qb_last_stake';
+
+function qbNormalize(label) {
+    const head = String(label || '').split(' (')[0].split(' 📉')[0].split(' 📈')[0].trim()
+        .replace('Х', 'X').replace('х', 'X');
+    if (OC_SELECTIONS.includes(head)) return head;
+    const up = head.toUpperCase();
+    return OC_SELECTIONS.includes(up) ? up : null;
+}
+
+function openQuickBet(ctx) {
+    qbCtx = ctx || {};
+    const sel = qbCtx.selection || qbNormalize(qbCtx.label);
+    qbSel = sel || 'П1';
+    document.getElementById('qbTitle').textContent = `${qbCtx.home || ''} – ${qbCtx.away || ''}`;
+    document.getElementById('qbCustomSel').value = sel ? '' : (qbCtx.label || '');
+    document.getElementById('qbOdds').value = qbCtx.odds ? Number(qbCtx.odds).toFixed(2) : '';
+    document.getElementById('qbBook').value = qbCtx.bookmaker && qbCtx.bookmaker !== '—' ? qbCtx.bookmaker : '';
+    renderQbSelections();
+    qbRecalcStake(true);
+    document.getElementById('quickBetModal').classList.add('active');
+    if (typeof haptic === 'function') haptic(8);
+}
+
+function closeQuickBet() {
+    document.getElementById('quickBetModal').classList.remove('active');
+}
+
+function renderQbSelections() {
+    const box = document.getElementById('qbSelections');
+    const custom = document.getElementById('qbCustomSel').value;
+    box.innerHTML = OC_SELECTIONS.map(s =>
+        `<button class="tools-chip ${s === qbSel && !custom ? 'on' : ''}" onclick="qbPick('${s}')">${escapeHtml(s)}</button>`
+    ).join('');
+}
+
+function qbPick(s) {
+    if (s !== qbSel) qbCtx.prob = null;          // вероятность была для другого исхода
+    qbSel = s;
+    document.getElementById('qbCustomSel').value = '';
+    renderQbSelections();
+    qbRecalcStake(false);
+}
+
+// сумма: по Келли, если знаем вероятность и банкролл, иначе прошлая сумма
+function qbRecalcStake(initial) {
+    const inp = document.getElementById('qbStake');
+    const hint = document.getElementById('qbStakeHint');
+    const odds = parseFloat(String(document.getElementById('qbOdds').value).replace(',', '.'));
+    let st = 0;
+    if (qbCtx && qbCtx.prob && odds > 1 && typeof kellyStake === 'function' && bankroll) st = kellyStake(qbCtx.prob, odds);
+    if (st > 0) {
+        inp.value = st.toFixed(2);
+        hint.textContent = `По Келли (${bankroll.kelly_fraction}) от банка $${Number(bankroll.bank).toFixed(0)}, вероятность ${Number(qbCtx.prob).toFixed(0)}%`;
+    } else if (initial || !inp.value) {
+        inp.value = localStorage.getItem(QB_STAKE_KEY) || '';
+        hint.textContent = qbCtx && qbCtx.prob ? 'По Келли перевеса нет: сумма как в прошлый раз' : 'Сумма как в прошлый раз';
+    }
+}
+
+async function saveQuickBet() {
+    const custom = document.getElementById('qbCustomSel').value.trim();
+    const stake = document.getElementById('qbStake').value;
+    const body = {
+        fixture_id: qbCtx.fixture_id || null, home: qbCtx.home || '', away: qbCtx.away || '',
+        league: qbCtx.league || '', kickoff_ts: qbCtx.kickoff_ts || null, match_time: qbCtx.match_time || null,
+        selection: custom || qbSel,
+        odds: document.getElementById('qbOdds').value, stake: stake,
+        bookmaker: document.getElementById('qbBook').value.trim(),
+    };
+    const d = await apiJson('/api/my_bets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (d.status !== 'ok') { showNotification('⚠️ ' + (d.error || 'Не сохранилось'), 'error'); return; }
+    try { localStorage.setItem(QB_STAKE_KEY, stake); } catch (e) {}
+    closeQuickBet();
+    showNotification(`✅ В «Моих ставках»: ${d.bet.selection} @ ${Number(d.bet.odds).toFixed(2)}`, 'success');
+    if (currentPage === 'mybets') loadMyBets();
+}
+
+// из карточки матча (ставка бота)
+function quickBetFromMatch(m) {
+    const b = m.best_bet || {};
+    openQuickBet({
+        fixture_id: m.fixture_id, home: m.home, away: m.away, league: m.league, match_time: m.match_time,
+        label: b.label || m.bet, odds: b.odds || m.odds, bookmaker: b.bookmaker,
+        prob: b.market_anchored ? b.prob : null,
+    });
+}
+
+// из «Проверки кэфа»: выбранный матч, исход и введённый кэф
+function quickBetFromOc(prob, odds) {
+    const fid = document.getElementById('ocFixture').value;
+    const f = (window.ocFixtureList || []).find(x => String(x.fixture_id) === String(fid)) || {};
+    const t = (document.getElementById('ocFixture').selectedOptions[0] || {}).textContent || '';
+    const teams = t.split(' · ').pop().split(' (')[0].split(' – ');
+    openQuickBet({
+        fixture_id: fid, home: f.home || teams[0], away: f.away || teams[1], league: f.league, kickoff_ts: f.ts,
+        selection: ocSelection, odds: odds, prob: prob,
+    });
+}
+
+// из «Лучшего кэфа»: строка конторы
+function quickBetFromBest(fid, sel, odds, bm, prob) {
+    let f = (window.ocFixtureList || []).find(x => String(x.fixture_id) === String(fid));
+    if (!f && window.qbMatchCtx && String(window.qbMatchCtx.fixture_id) === String(fid)) f = window.qbMatchCtx;
+    f = f || {};
+    openQuickBet({ fixture_id: fid, home: f.home, away: f.away, league: f.league, kickoff_ts: f.ts,
+        match_time: f.match_time, selection: sel, odds: odds, bookmaker: bm, prob: prob });
 }

@@ -497,6 +497,13 @@ function showMatchDetail(match) {
         }
     }
 
+    if (match.fixture_id) {
+        window.qbMatchCtx = { fixture_id: match.fixture_id, home: match.home, away: match.away,
+                              league: match.league, match_time: match.match_time };
+    }
+    if ((match.result || 'pending') === 'pending' && (best.odds || match.odds)) {
+        html += `<button class="btn btn-primary" style="width:100%;padding:9px;margin-bottom:12px;" onclick='quickBetFromMatch(${JSON.stringify(match).replace(/'/g, "&#39;")})'>✅ Поставил — записать в «Мои ставки»</button>`;
+    }
     html += renderDmDetail(match);
     html += match.fixture_id ? '<div id="mdExtras"></div>' : '<div id="bmCompare"></div>';
     html += renderRealOddsBox(match);

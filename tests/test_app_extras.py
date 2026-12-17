@@ -135,6 +135,13 @@ def test_my_bets_flow():
     assert my_bets.delete_bet(b2['id']) and my_bets.summary()['n'] == 1
 
 
+def test_my_bets_from_bot_card():
+    """Кнопка «Поставил» в карточке: исход из типа ставки бота, начало из match_time МСК."""
+    b = my_bets.add_bet({'fixture_id': 9, 'home': 'A', 'away': 'B', 'bet_type': 'under', 'label': 'ТМ 2.5 (рынок)',
+                         'match_time': '05.01.2030 21:00', 'odds': 1.9, 'stake': 5})
+    assert b['selection'] == 'ТМ 2.5' and b['kickoff_utc'] == '2030-01-05 18:00:00'
+
+
 # ------------------------------------------------------------
 # бумажные стратегии
 # ------------------------------------------------------------
