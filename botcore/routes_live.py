@@ -107,9 +107,14 @@ def api_live():
         # ★ + все матчи этих лиг из дневного батча (чтобы вкладка не была пустой)
         live_data = {}
         if getattr(Config, 'LIVE_BATCH_ENABLED', True):
-            live_data = dict(_fetch_live_batch(today_str))
+            # после полуночи МСК вчерашние вечерние матчи ещё идут: берём и вчерашний день
+            if now_msk.hour < 3:
+                live_data.update(_fetch_live_batch((now_msk - timedelta(days=1)).strftime('%Y-%m-%d')))
+            live_data.update(_fetch_live_batch(today_str))
         _known = {x.get('fixture_id') for x in all_matches}
-        _ids = set(_lm_league_ids())
+        # все лиги приложения (LM + рыночные), а не только 7 лиг LM: иначе еврокубки
+        # пропадали с Live, как только новый поиск переписывал кэш на другие матчи
+        _ids = set(_app_league_ids())
         for _fid, _f in live_data.items():
             if _fid in _known:
                 continue
