@@ -61,6 +61,7 @@ __all__ = [
     'schedule_autobet',
     'schedule_clv_tracker',
     'schedule_late85',
+    'schedule_lineups',
     'MAX_BACKUPS',
     'cleanup_old_backups',
     'cleanup_old_data',
@@ -275,6 +276,22 @@ def schedule_late85():
     )
     scheduler.start()
     logger.info("⏱ late85: трекинг лайв-кэфов на 85' каждые 2 мин")
+
+
+def schedule_lineups():
+    """Бумажная стратегия «Составы»: раз в 10 минут ловит опубликованные составы."""
+    if not getattr(Config, 'LINEUP_PAPER_ENABLED', True):
+        return
+    from botcore import lineups
+    scheduler = BackgroundScheduler(timezone='Europe/Moscow')
+    scheduler.add_job(
+        func=safe_job(lineups.lineups_job, "lineups"),
+        trigger='interval', minutes=10, id='lineups',
+        replace_existing=True, max_instances=1,
+        misfire_grace_time=120, coalesce=True
+    )
+    scheduler.start()
+    logger.info("🧩 Составы: бумажный трекинг каждые 10 мин")
 
 
 MAX_BACKUPS = 1
