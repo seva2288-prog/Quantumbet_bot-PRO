@@ -26,7 +26,7 @@ def test_requires_token(client):
 
 
 def test_rejects_other_endpoints(client):
-    r = client.get('/api/admin/apifootball?endpoint=/odds', headers={'X-Admin-Token': 'tok'})
+    r = client.get('/api/admin/apifootball?endpoint=/predictions', headers={'X-Admin-Token': 'tok'})
     assert r.status_code == 400
     assert client.calls == []
 
@@ -37,3 +37,9 @@ def test_forwards_params(client):
     assert r.status_code == 200
     assert r.get_json() == {'response': [{'ok': 1}]}
     assert client.calls == [('/fixtures', {'league': '39', 'season': '2024'})]
+
+
+def test_allows_odds(client):
+    r = client.get('/api/admin/apifootball?endpoint=/odds&fixture=1', headers={'X-Admin-Token': 'tok'})
+    assert r.status_code == 200
+    assert client.calls == [('/odds', {'fixture': '1'})]
