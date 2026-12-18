@@ -207,7 +207,7 @@ def api_admin_notify():
     return jsonify({'status': 'ok'})
 
 
-_APIFOOTBALL_READ_ENDPOINTS = {'/fixtures', '/fixtures/events', '/leagues', '/status', '/odds', '/odds/bets'}
+_APIFOOTBALL_READ_ENDPOINTS = {'/fixtures', '/fixtures/events', '/fixtures/statistics', '/leagues', '/status', '/odds', '/odds/bets'}
 
 
 @app.route('/api/admin/apifootball', methods=['GET'])
