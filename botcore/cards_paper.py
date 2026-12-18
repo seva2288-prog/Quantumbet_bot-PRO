@@ -40,6 +40,7 @@ WINDOW_H = (1, 30)                # ищем ставку за 1…30 ч до с
 CLOSE_MIN = 20                    # закрывающая линия — за ≤ 20 мин до старта
 NAMES = {'paper_cards': 'Бумага: карточки (судья)',
          'paper_cards_inv': 'Бумага: карточки, инверсия'}
+TARGET = 200                      # ставок с CLV до решения
 _SEED = os.path.join(os.path.dirname(__file__), 'cards_seed.json')
 
 _lock = Lock()
@@ -445,6 +446,36 @@ def report_lines():
     return out
 
 
+def recent_map(days=4):
+    """Карточки для всех разобранных матчей за последние дни: {fixture_id: ...}."""
+    d = _load()
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime('%Y-%m-%d')
+    return by_fixture([e['fid'] for e in d['log'] if str(e.get('at', '')) >= cutoff], d)
+
+
 def recent(limit=50):
     d = _load()
-    return {'summary': summary(d['picks']), 'picks': d['picks'][-limit:][::-1], 'log': d['log'][-limit:][::-1]}
+    return {'summary': summary(d['picks']), 'picks': d['picks'][-limit:][::-1], 'log': d['log'][-limit:][::-1],
+            'target': TARGET}
+
+
+def by_fixture(fixture_ids, state=None):
+    """{fixture_id: {линия, модель, судья, ставка, инверсия}} для карточек матчей в приложении."""
+    want = {int(f) for f in fixture_ids or [] if str(f or '').isdigit()}
+    if not want:
+        return {}
+    d = state or _load()
+    out = {}
+    for e in d['log']:
+        fid = int(e.get('fid') or 0)
+        if fid in want:
+            out[fid] = {k: e.get(k) for k in ('line', 'mu', 'pin_mu', 'pin_p_over', 'referee', 'ref_eff', 'ref_n',
+                                               'team_avg', 'at')}
+            out[fid]['p_model_over'] = round(p_over(e['mu'], e['line']), 4) if e.get('mu') and e.get('line') else None
+    for p in d['picks']:
+        fid = int(p.get('fid') or 0)
+        if fid in out:
+            key = 'pick' if p.get('source') == 'paper_cards' else 'inv'
+            out[fid][key] = {k: p.get(k) for k in ('side', 'line', 'odds', 'bookmaker', 'edge', 'p_model', 'clv',
+                                                    'close_line', 'cards', 'result')}
+    return out

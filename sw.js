@@ -1,7 +1,7 @@
 // sw.js — Service Worker для PWA
 // Quantum Bet Tracker v17
 
-const CACHE_VERSION = 'v17';
+const CACHE_VERSION = 'v18';
 const CACHE_NAME = `quantum-bet-tracker-${CACHE_VERSION}`;
 const STATIC_CACHE_NAME = `quantum-bet-tracker-static-${CACHE_VERSION}`;
 

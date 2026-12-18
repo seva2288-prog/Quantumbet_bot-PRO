@@ -110,3 +110,14 @@ def test_close_and_settle():
     assert s['paper_cards']['n_settled'] == 1 and s['paper_cards']['roi'] > 0
     assert s['paper_cards_inv']['roi'] == -100.0
     assert any('карточки' in line for line in cp.report_lines())
+
+
+def test_by_fixture_for_app():
+    st = cp._load()
+    st['referees']['Strict Ref'] = [60.0, 30]
+    cp._save(st)
+    cp.find_job(make_request(odds_resp(1.95, 1.90, other=(2.05, 1.80)), yellow_per_match=4), NOW)
+    c = cp.by_fixture([77, 'x', None])[77]
+    assert c['line'] == 4.5 and c['referee'] == 'Strict Ref' and c['p_model_over'] > 0.5
+    assert c['pick']['side'] == 'over' and c['inv']['side'] == 'under'
+    assert cp.by_fixture([78]) == {}
