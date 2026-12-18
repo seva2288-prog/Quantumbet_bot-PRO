@@ -62,6 +62,7 @@ __all__ = [
     'schedule_clv_tracker',
     'schedule_late85',
     'schedule_lineups',
+    'schedule_cards_paper',
     'schedule_app_extras',
     'MAX_BACKUPS',
     'cleanup_old_backups',
@@ -293,6 +294,22 @@ def schedule_lineups():
     )
     scheduler.start()
     logger.info("🧩 Составы: бумажный трекинг каждые 10 мин")
+
+
+def schedule_cards_paper():
+    """Бумажная стратегия «Карточки»: поиск/расчёт раз в 30 мин, закрывающая линия каждые 10."""
+    if not getattr(Config, 'CARDS_PAPER_ENABLED', True):
+        return
+    from botcore import cards_paper
+    scheduler = BackgroundScheduler(timezone='Europe/Moscow')
+    scheduler.add_job(
+        func=safe_job(cards_paper.run_job, "cards_paper"),
+        trigger='cron', minute='*/10', id='cards_paper',
+        replace_existing=True, max_instances=1,
+        misfire_grace_time=120, coalesce=True
+    )
+    scheduler.start()
+    logger.info("🟨 Карточки: бумажный трекинг каждые 10 мин")
 
 
 def schedule_app_extras():

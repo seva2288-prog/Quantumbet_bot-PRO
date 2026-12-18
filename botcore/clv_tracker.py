@@ -433,6 +433,14 @@ def build_report(days=7, now=None):
         msg += ["", "<b>Бумажные стратегии (без ставок, за всё время):</b>"]
         for name, rs in sorted(groups.items()):
             msg.append(_line(html.escape(NAMES.get(name, name)), _summary(rs)))
+    try:
+        from botcore import cards_paper
+        cl = cards_paper.report_lines()
+    except Exception as e:
+        logger.error(f"cards_paper report: {e}")
+        cl = []
+    if cl:
+        msg += ["", "<b>Бумага: карточки (за всё время):</b>"] + [html.escape(x) for x in cl]
     msg += [
             "", "<i>CLV = взятый кэф × справедливая вероятность Pinnacle без маржи перед стартом − 1. "
                 "Это ожидаемый ROI ставки; он сходится намного быстрее фактического.</i>"]
