@@ -198,6 +198,13 @@ def api_cards_paper():
     """Бумажная стратегия «Карточки»: итоги, последние ставки и разобранные матчи."""
     from botcore import cards_paper
     try:
+        if request.args.get('map'):
+            return jsonify({'status': 'ok', 'map': {str(k): v for k, v in cards_paper.recent_map().items()}})
+        fid = request.args.get('fixture_id', '')
+        if fid:
+            if not fid.isdigit():
+                return jsonify({'status': 'error', 'error': 'fixture_id'}), 400
+            return jsonify({'status': 'ok', 'cards': cards_paper.by_fixture([int(fid)]).get(int(fid))})
         return jsonify({'status': 'ok', **cards_paper.recent(_int_arg('limit', 50, 1, 500))})
     except Exception as e:
         logger.exception(f"cards_paper: {e}")

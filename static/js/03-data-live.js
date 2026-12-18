@@ -16,7 +16,12 @@ async function loadDayMatches() {
         const r3 = await fetch(API_BASE + '/api/real_odds?t=' + Date.now());
         if (r3.ok) { const j3 = await r3.json(); if (j3 && j3.odds) realOdds = j3.odds; }
     } catch (e) {}
+    try {
+        const r4 = await fetch(API_BASE + '/api/cards_paper?map=1&t=' + Date.now());
+        if (r4.ok) { const j4 = await r4.json(); if (j4 && j4.map) cardsMap = j4.map; }
+    } catch (e) {}
 }
+let cardsMap = {};              // fixture_id -> бумажная стратегия «Карточки» (линия, модель, судья, ставка)
 
 // ===== Избранное (на устройстве) и заметки (на сервере) =====
 let betNotes = {};

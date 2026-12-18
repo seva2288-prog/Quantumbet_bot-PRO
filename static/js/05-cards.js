@@ -199,6 +199,7 @@ function renderBetCard(m, isActive = false) {
             </div>
             ${lmMovementHtml}
             ${marketHtml}
+            ${typeof cardsLineHtml === 'function' ? cardsLineHtml(m) : ''}
             ${dmHtml}
             ${noteHtml}
         </div>

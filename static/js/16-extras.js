@@ -13,7 +13,8 @@ function fmtOdds(v) { return v ? Number(v).toFixed(2) : '—'; }
 function matchExtrasSkeleton(prefix) {
     return `<div id="${prefix}Line" class="dm-detail"><div class="skeleton" style="height:60px;"></div></div>
         <div id="${prefix}Best" class="dm-detail"><div class="skeleton" style="height:60px;"></div></div>
-        <div id="${prefix}Lineups" class="dm-detail"><div class="skeleton" style="height:40px;"></div></div>`;
+        <div id="${prefix}Lineups" class="dm-detail"><div class="skeleton" style="height:40px;"></div></div>
+        <div id="${prefix}Cards" class="dm-detail"><div class="skeleton" style="height:40px;"></div></div>`;
 }
 
 function renderMatchExtras(fid, box, prefix) {
@@ -23,6 +24,7 @@ function renderMatchExtras(fid, box, prefix) {
     loadLineHistory(fid, prefix + 'Line');
     loadBestOdds(fid, prefix + 'Best');
     loadLineups(fid, prefix + 'Lineups');
+    loadCardsBox(fid, prefix + 'Cards');
 }
 
 async function loadLineHistory(fid, boxId) {
@@ -136,6 +138,72 @@ async function loadLineups(fid, boxId) {
     box.innerHTML = title + missingHtml(d.home, d.r_home, d.miss_home) + missingHtml(d.away, d.r_away, d.miss_away) +
         lineupPicksHtml(d.picks) +
         '<div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">Основа — игроки, которые начинали 3 из 5 последних матчей.</div>';
+}
+
+// ------------------------------------------------------------
+// Карточки: линия Pinnacle, модель с судьёй, бумажная ставка
+// ------------------------------------------------------------
+const CARD_SIDE = { over: 'ТБ', under: 'ТМ' };
+
+function cardsPickText(p) {
+    if (!p) return '';
+    const res = p.result === 'win' ? ' ✅' : p.result === 'loss' ? ' ❌' : '';
+    const clv = p.clv != null ? ` · CLV <b style="color:${signColor(p.clv)};">${fmtSigned(p.clv)}</b>` : '';
+    return `${CARD_SIDE[p.side] || p.side} ${p.line} @ ${fmtOdds(p.odds)}${p.edge != null ? ` (+${Number(p.edge).toFixed(0)}%)` : ''}${clv}${res}`;
+}
+
+function cardsLineHtml(m) {
+    const c = m && m.fixture_id ? (cardsMap || {})[String(m.fixture_id)] : null;
+    if (!c) return '';
+    const ref = c.referee ? `${escapeHtml(c.referee.split(' ').slice(-1)[0])} ${fmtSigned(c.ref_eff, 1).replace('%', '')}` : '—';
+    const pick = c.pick ? `📝 <b>${cardsPickText(c.pick)}</b>` : '<span style="color:var(--text-tertiary);">без ставки</span>';
+    return `<div style="margin-top:6px;font-size:11px;line-height:1.5;">
+        🟨 <b>Карточки</b> · линия ${c.line} · Pinnacle ждёт ${Number(c.pin_mu).toFixed(1)}, модель ${Number(c.mu).toFixed(1)}
+        · судья ${ref}<br>${pick}</div>`;
+}
+
+async function loadCardsBox(fid, boxId) {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    let c = (cardsMap || {})[String(fid)];
+    if (!c) {
+        const d = await apiJson('/api/cards_paper?fixture_id=' + encodeURIComponent(fid));
+        c = d.status === 'ok' ? d.cards : null;
+    }
+    const title = '<div class="dm-title">🟨 Карточки (бумажная стратегия)</div>';
+    if (!c) {
+        box.innerHTML = title + '<div style="font-size:11px;color:var(--text-tertiary);">Матч не разобран: считаем в АПЛ, Чемпионшипе, Лиге 1, Бундеслиге, Серии А, Ла Лиге и Сегунде за 1–30 ч до старта, когда назначен судья и есть линия Pinnacle.</div>';
+        return;
+    }
+    const pOver = c.pin_p_over != null ? Math.round(c.pin_p_over * 100) : null;
+    const mOver = c.p_model_over != null ? Math.round(c.p_model_over * 100) : null;
+    box.innerHTML = title + `
+        <div class="bm-row"><span>Основная линия</span><span><b>${c.line}</b> жёлтых</span></div>
+        <div class="bm-row"><span>Pinnacle (без маржи)</span><span>ждёт ${Number(c.pin_mu).toFixed(2)} · ТБ ${pOver ?? '—'}%</span></div>
+        <div class="bm-row"><span>Модель</span><span>ждёт ${Number(c.mu).toFixed(2)} · ТБ ${mOver ?? '—'}%</span></div>
+        <div class="bm-row"><span>Средние команд (10 игр)</span><span>${Number(c.team_avg).toFixed(2)}</span></div>
+        <div class="bm-row"><span>Судья</span><span>${escapeHtml(c.referee || '—')} · ${fmtSigned(c.ref_eff, 2).replace('%', '')} к средней (${c.ref_n || 0} матчей)</span></div>
+        ${c.pick ? `<div style="margin-top:6px;font-size:12px;">📝 Ставка: <b>${cardsPickText(c.pick)}</b></div>` : '<div style="margin-top:6px;font-size:11px;color:var(--text-tertiary);">Перевеса от 3% нет: ставка не записана.</div>'}
+        ${c.inv ? `<div style="font-size:11px;color:var(--text-secondary);">Инверсия: ${cardsPickText(c.inv)}</div>` : ''}
+        <div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">Модель: 1.42 + 0.66 × средние команд + 0.68 × эффект судьи. Ставки только на бумаге, решение после 200 ставок с CLV.</div>`;
+}
+
+async function loadPaperCards() {
+    const box = document.getElementById('paperCards');
+    if (!box) return;
+    const d = await apiJson('/api/cards_paper?limit=15&t=' + Date.now());
+    if (d.status !== 'ok') { box.innerHTML = `<div style="font-size:11px;">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    const s = d.summary.paper_cards, inv = d.summary.paper_cards_inv, target = d.target || 200;
+    const stat = (x, label) => `<div class="bm-row"><span>${label}</span><span>${x.n} ст. · CLV <b style="color:${signColor(x.avg_clv)};">${fmtSigned(x.avg_clv, 2)}</b> (${x.n_clv}) · ROI <b style="color:${signColor(x.roi)};">${fmtSigned(x.roi)}</b> (${x.wins}/${x.n_settled})</span></div>`;
+    const recent = (d.picks || []).filter(p => p.source === 'paper_cards').map(p => `<div class="bm-row">
+        <span>${escapeHtml(String(p.kickoff || '').slice(8, 10) + '.' + String(p.kickoff || '').slice(5, 7))} ${escapeHtml(p.home || '')} – ${escapeHtml(p.away || '')} · ${CARD_SIDE[p.side] || p.side} ${p.line} @ ${fmtOdds(p.odds)}</span>
+        <span style="white-space:nowrap;"><b style="color:${signColor(p.clv)};">${fmtSigned(p.clv)}</b> ${p.result === 'win' ? '✅' : p.result === 'loss' ? '❌' : '⏳'}</span></div>`).join('');
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">ТБ/ТМ жёлтых с поправкой на судью: Pinnacle учитывает судью вдвое слабее, чем по истории. Ставка, если модель × лучший кэф − 1 ≥ 3%; рядом инверсия.</div>
+        <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
+            <div style="height:100%;width:${Math.min(100, Math.round(s.n_clv / target * 100))}%;background:var(--emerald-400);"></div></div>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${s.n_clv} из ${target} ставок с CLV до решения</div>
+        ${stat(s, 'Модель')}${stat(inv, 'Инверсия')}
+        ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние ставки · CLV · итог</div>${recent}</div>` : ''}`;
 }
 
 // ------------------------------------------------------------
@@ -322,6 +390,7 @@ async function loadPaperPage() {
         </div>`;
     }).join('') + `<div style="font-size:10px;color:var(--text-tertiary);padding:0 4px 8px;">
         Решение по CLV, а не по прибыли: средний CLV от +1% и больше половины ставок лучше закрытия — кандидат в реальные ставки; CLV ниже 0 — отключаем.</div>`;
+    loadPaperCards();
     loadPaperLineups();
     loadPaperLive();
 }
