@@ -257,7 +257,7 @@ def pre_from_line_watch(fid):
     if not x or not ou:
         return None
     lh, la = lambdas_from_probs(x[0], x[2], ou[0])
-    return {'lh': lh, 'la': la, 'source': 'Pinnacle'}
+    return {'lh': lh, 'la': la, 'p_home': round(x[0], 4), 'source': 'Pinnacle'}
 
 
 def pre_from_odds(fid, request):
@@ -274,7 +274,8 @@ def pre_from_odds(fid, request):
         return None
     p = fair['1x2']['probs']
     lh, la = lambdas_from_probs(p['home'], p['away'], fair['ou25']['probs']['over25'])
-    return {'lh': lh, 'la': la, 'source': fair['1x2'].get('source') or 'консенсус'}
+    return {'lh': lh, 'la': la, 'p_home': round(p['home'], 4),
+            'source': fair['1x2'].get('source') or 'консенсус'}
 
 
 # ------------------------------------------------------------
@@ -397,6 +398,11 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
         rec['last'] = {'ts': int(now_ts), 'period': st.get('short'), 'minute': st.get('elapsed'),
                        'score': [hg, ag], 'red': [rh, ra], 'has_odds': bool(odds),
                        'outcomes': res['outcomes'], 'pre_source': rec['pre'].get('source')}
+        try:
+            if ht2_check(rec, st.get('short'), st.get('elapsed'), hg, ag, rh, ra, odds, now_ts):
+                new_picks += 1
+        except Exception as e:
+            logger.warning(f"ht2 {fid}: {e}")
         b = res['best']
         if b and b['label'] not in rec['picks'] and getattr(Config, 'LIVE_PROBABLE_PAPER_ENABLED', True):
             rec['picks'][b['label']] = {'ts': int(now_ts), 'minute': st.get('elapsed'), 'period': st.get('short'),
@@ -408,7 +414,8 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
 
     # итог: матчи, которые закончились или пропали из live
     live_ids = {str((f.get('fixture') or {}).get('id')) for f in fixtures}
-    pend = [fid for fid, r in data.items() if r.get('picks') and r.get('ft') is None and fid not in live_ids][:20]
+    pend = [fid for fid, r in data.items() if (r.get('picks') or r.get('ht2'))
+            and r.get('ft') is None and fid not in live_ids][:20]
     if pend:
         resp = request('/fixtures', {'ids': '-'.join(pend)})
         for f in (resp or {}).get('response') or []:
@@ -428,7 +435,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
                 data[fid]['ft'] = 'void'
     cutoff = now_ts - KEEP_DAYS * 86400
     for fid in [k for k, r in data.items() if (r.get('ts') or 0) < cutoff
-                or (not r.get('picks') and (r.get('ts') or 0) < now_ts - 86400)]:
+                or (not r.get('picks') and not r.get('ht2') and (r.get('ts') or 0) < now_ts - 86400)]:
         del data[fid]
     _save(data)
     return new_picks
@@ -440,6 +447,8 @@ def settle_record(rec, ft):
     for label, pk in (rec.get('picks') or {}).items():
         st = bet_status(label, ft[0], ft[1], is_final=True)
         pk['result'] = (st or {}).get('state')
+    if rec.get('ht2'):
+        rec['ht2']['result'] = 'won' if ft[0] > ft[1] else 'lost'
 
 
 def cards_for(fids, now_ts=None):
@@ -490,3 +499,81 @@ def paper_report(days=30, now_ts=None):
                     '71–85\'': grp(lambda r: r.get('period') == '2H' and (r.get('minute') or 0) > 70)},
         'target': 100, 'recent': rows[:30],
     }
+
+
+# ------------------------------------------------------------
+# Бумага «Камбэк фаворита»: хозяин-фаворит проигрывает 2 мяча к перерыву -> П1
+# ------------------------------------------------------------
+# Идея из тенниса («фаворит проиграл первый сет»). Бэктест (project files backtest/other_sports,
+# 20 лиг, 19/20–25/26): хозяин с вероятностью победы ≥55% по Pinnacle, в перерыве −2 —
+# побеждает в 14.1% против 9.9% по модели со счётом (n=206, оба периода одинаково).
+# Безубыток при кэфе ≥7.1. Реальных лайв-кэфов в истории нет, поэтому только бумага:
+# пишем лайв-кэф П1 в перерыве и проверяем проходимость и ROI.
+HT2_TARGET = 50
+
+
+def _p_home(pre):
+    if pre.get('p_home') is not None:
+        return float(pre['p_home'])
+    dist = final_distribution(pre['lh'], pre['la'], 0, 0, 'NS', 0)
+    return outcome_probs(dist, 0, 0)['П1']
+
+
+def ht2_check(rec, period, elapsed, hg, ag, red_h, red_a, odds, now_ts):
+    """Записать сигнал, если хозяин-фаворит в перерыве проигрывает ровно 2 мяча. -> True, если записан."""
+    if not getattr(Config, 'HT2_PAPER_ENABLED', True) or rec.get('ht2') or not rec.get('pre'):
+        return False
+    if not (period == 'HT' or (period == '2H' and int(elapsed or 0) <= 47)):
+        return False
+    if ag - hg != 2:
+        return False
+    p_home = _p_home(rec['pre'])
+    if p_home * 100 < _cfg('HT2_FAV_MIN', 55):
+        return False
+    model = outcome_probs(final_distribution(rec['pre']['lh'], rec['pre']['la'], hg, ag, period, elapsed,
+                                             red_h, red_a), hg, ag)['П1']
+    price = live_price(odds, 'П1')
+    rec['ht2'] = {'ts': int(now_ts), 'period': period, 'minute': elapsed, 'score': [hg, ag], 'red': [red_h, red_a],
+                  'p_home_pre': round(p_home * 100, 1), 'model': round(model * 100, 1),
+                  'odds': float(price) if price else None, 'result': None}
+    logger.info(f"📝 Камбэк фаворита (бумага): {rec.get('home')}–{rec.get('away')} {hg}:{ag} перерыв, "
+                f"до матча П1 {p_home * 100:.0f}%, модель {model * 100:.1f}%, лайв-кэф {price or '—'}")
+    return True
+
+
+def ht2_report(days=365, now_ts=None):
+    """Итоги бумаги «Камбэк фаворита»: проходимость против модели и бэктеста, ROI по записанным кэфам."""
+    now_ts = now_ts if now_ts is not None else time.time()
+    since = now_ts - days * 86400
+    rows = [{'fixture_id': fid, 'home': r.get('home'), 'away': r.get('away'), **r['ht2']}
+            for fid, r in _load().items() if r.get('ht2') and r['ht2'].get('ts', 0) >= since]
+    done = [r for r in rows if r.get('result') in ('won', 'lost')]
+    n = len(done)
+    hits = sum(1 for r in done if r['result'] == 'won')
+    priced = [r for r in done if r.get('odds')]
+    pnl = sum((r['odds'] - 1) if r['result'] == 'won' else -1 for r in priced)
+    rows.sort(key=lambda r: -r.get('ts', 0))
+    return {
+        'days': days, 'n': n, 'pending': len(rows) - n, 'hits': hits,
+        'hit_rate': round(hits / n * 100, 1) if n else None,
+        'model_hit_rate': round(sum(r['model'] for r in done) / n, 1) if n else None,
+        'backtest': {'hit_rate': 14.1, 'model': 9.9, 'breakeven_odds': 7.1},
+        'n_priced': len(priced),
+        'avg_odds': round(sum(r['odds'] for r in priced) / len(priced), 2) if priced else None,
+        'roi': round(pnl / len(priced) * 100, 1) if priced else None,
+        'target': HT2_TARGET, 'recent': rows[:30],
+    }
+
+
+def ht2_report_lines(now_ts=None):
+    r = ht2_report(now_ts=now_ts)
+    if not r['n'] and not r['pending']:
+        return []
+    line = (f"Камбэк фаворита (хозяин −2 в перерыве → П1): {r['n']}/{r['target']}, "
+            f"прошло {r['hit_rate'] if r['hit_rate'] is not None else '—'}% "
+            f"(модель {r['model_hit_rate'] if r['model_hit_rate'] is not None else '—'}%, бэктест 14.1%)")
+    if r['n_priced']:
+        line += f", ROI {r['roi']:+.1f}% по {r['n_priced']} кэфам (средний {r['avg_odds']})"
+    if r['pending']:
+        line += f", ждут итога {r['pending']}"
+    return [line]

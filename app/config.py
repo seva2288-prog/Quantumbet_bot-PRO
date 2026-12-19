@@ -98,6 +98,9 @@ class Config:
     LIVE_PROBABLE_MAX_EDGE = float(os.getenv("LIVE_PROBABLE_MAX_EDGE", "15"))
     LIVE_PROBABLE_MAX_GAP = float(os.getenv("LIVE_PROBABLE_MAX_GAP", "12"))
     LIVE_PROBABLE_LAST_MINUTE = int(os.getenv("LIVE_PROBABLE_LAST_MINUTE", "85"))
+    # Бумага «Камбэк фаворита»: хозяин-фаворит (≥ HT2_FAV_MIN% до матча) проигрывает 2 мяча в перерыве -> П1
+    HT2_PAPER_ENABLED = os.getenv("HT2_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
+    HT2_FAV_MIN = float(os.getenv("HT2_FAV_MIN", "55"))
     LATE85_ODDS_MIN = float(os.getenv("LATE85_ODDS_MIN", "2.4"))
     MARKET_MAX_PICKS = int(os.getenv("MARKET_MAX_PICKS", "10"))
     MARKET_MIN_EDGE = float(os.getenv("MARKET_MIN_EDGE", "2"))    # %, минимальный перевес
