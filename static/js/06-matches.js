@@ -173,7 +173,10 @@ function buildAllItems(history, matches) {
                 fixture_id: h.fixture_id,
                 best_bet: { label: h.bet, odds: h.odds, ev: h.ev, prob: h.prob,
                             market_anchored: h.market_anchored, prob_source: h.prob_source,
-                            fair_odds: h.fair_odds, bookmaker: h.bookmaker },
+                            fair_odds: h.fair_odds, bookmaker: h.bookmaker, stake: h.stake,
+                            movement_pct: h.movement_pct, movement_hours: h.movement_hours,
+                            old_odds: h.old_odds, snapshots_count: h.snapshots_count,
+                            direction: h.direction },
                 clv_close: h.clv_close || null,
                 bets: [],
                 halftime_home: h.halftime_home,
@@ -377,9 +380,11 @@ function renderDmDetail(match) {
     const d = match && match.dm;
     if (!d || !d.selections) return '';
     const names = {'1': 'П1', 'X': 'Х', '2': 'П2', '1X': '1Х', 'X2': 'Х2'};
-    const keys = ['1', 'X', '2', '1X', 'X2'].filter(k => d.selections[k]);
-    if (!keys.length) return '';
     const betKey = dmBetSelection(match.bet);
+    // исход ставки — первым
+    const keys = ['1', 'X', '2', '1X', 'X2'].filter(k => d.selections[k])
+        .sort((a, b) => (b === betKey) - (a === betKey));
+    if (!keys.length) return '';
     let h = '<div class="dm-detail"><div class="dm-title">📈 Движение кэфов по снимкам</div>';
     keys.forEach(k => {
         const x = d.selections[k];
@@ -417,36 +422,54 @@ function showMatchDetail(match) {
             <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:4px;">
                 ${escapeHtml(match.league || '')}${countryStr}
             </div>
-            <div style="font-size:12px;color:var(--text-secondary);">${match.date || match.match_time || ''}</div>
+            <div style="font-size:12px;color:var(--text-secondary);">${escapeHtml(dmMatchTimeStr(match))}</div>
             ${match.halftime_home != null ? `<div style="font-size:11px;color:var(--text-tertiary);margin-top:4px;">1-й тайм: ${match.halftime_home}-${match.halftime_away}</div>` : ''}
         </div>
     `;
 
     if (isLM) {
-        const direction = best.direction === 'drop' ? '📉' : '📈';
+        // старые записи истории не хранят данные движения — берём их из снимков исхода ставки
+        const own = dmBetSel(match);
+        let mvPct = best.movement_pct, mvHours = best.movement_hours,
+            oldOdds = best.old_odds, snapN = best.snapshots_count;
+        if (own) {
+            const pts = own.x.points || [];
+            if (mvPct == null) mvPct = Number(own.x.change_pct) || 0;
+            if (oldOdds == null) oldOdds = Number(own.x.first);
+            if (snapN == null) snapN = own.x.count || pts.length;
+            if (mvHours == null && pts.length > 1) {
+                const toMin = t => { const p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); };
+                let diff = toMin(pts[pts.length - 1][0]) - toMin(pts[0][0]);
+                if (diff < 0) diff += 24 * 60;  // снимки через полночь
+                mvHours = Math.round(diff / 6) / 10;
+            }
+        }
+        const hasMv = mvPct != null && !isNaN(mvPct);
+        const isDrop = best.direction ? best.direction === 'drop' : (hasMv ? mvPct < 0 : /📉/.test(match.bet || ''));
+        const direction = isDrop ? '📉' : '📈';
+        const selName = own ? DM_SEL_NAMES[own.key] + ' ' : '';
+        const stakeVal = best.stake || match.stake || 0;
         html += `
             <div style="text-align:center;padding:12px;background:rgba(167,139,250,0.08);border-radius:12px;border:1px solid rgba(167,139,250,0.2);margin-bottom:16px;">
                 <div style="font-size:11px;color:#a78bfa;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">
                     📈 LINE MOVEMENT
                 </div>
                 <div style="font-size:24px;font-weight:800;color:#a78bfa;">
-                    ${direction} ${best.movement_pct >= 0 ? '+' : ''}${best.movement_pct}%
+                    ${direction} ${selName}${hasMv ? (mvPct >= 0 ? '+' : '') + mvPct + '%' : '—'}
                 </div>
-                <div style="font-size:11px;color:var(--text-tertiary);margin-top:4px;">
-                    за ${best.movement_hours || 0}ч
-                </div>
+                ${mvHours ? `<div style="font-size:11px;color:var(--text-tertiary);margin-top:4px;">за ${mvHours}ч</div>` : ''}
             </div>
             <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px;">
                 <div class="stat-card">
-                    <div class="value">${best.old_odds || '—'}</div>
+                    <div class="value">${oldOdds ? Number(oldOdds).toFixed(2) : '—'}</div>
                     <div class="label">Было</div>
                 </div>
                 <div class="stat-card">
-                    <div class="value emerald">${best.odds || '—'}</div>
+                    <div class="value emerald">${(best.odds || match.odds) ? Number(best.odds || match.odds).toFixed(2) : '—'}</div>
                     <div class="label">Стало</div>
                 </div>
                 <div class="stat-card">
-                    <div class="value gold">${best.snapshots_count || 0}</div>
+                    <div class="value gold">${snapN || '—'}</div>
                     <div class="label">Снимков</div>
                 </div>
             </div>
@@ -455,7 +478,7 @@ function showMatchDetail(match) {
                     💡 Кэф резко изменился — «умные деньги» идут в эту сторону
                 </div>
                 <div style="font-size:11px;color:var(--text-tertiary);margin-top:6px;">
-                    💵 Stake: $${best.stake || 0}
+                    💵 Stake: $${stakeVal}
                 </div>
             </div>
         `;

@@ -20,9 +20,10 @@ function dmCountdown(it) {
 function todayRow(it, idx) {
     const st = dmState(it);
     const d = it.dm || {};
-    const time = String(it.date || '').split(' ')[1] || '';
+    const time = dmMatchTimeStr(it).split(' ')[1] || '';
     const score = (it.home_goals != null && it.away_goals != null) ? it.home_goals + ':' + it.away_goals : '';
-    const mv = dmMaxMove(d);
+    const mvi = dmItemMove(it);
+    const mv = mvi.pct;
     const mvCol = mv < -0.05 ? 'var(--emerald-400)' : mv > 0.05 ? 'var(--red-400)' : 'var(--text-tertiary)';
     let status = '';
     if (st === 'live') status = `<span class="today-live">🔴 ${d.status === 'HT' ? 'перерыв' : (d.elapsed || it.live_minute || '') + "'"}</span>`;
@@ -39,8 +40,8 @@ function todayRow(it, idx) {
             <div class="today-teams">${escapeHtml(it.home)} — ${escapeHtml(it.away)}</div>
             <div class="today-sub">
                 <span>${escapeHtml(it.league || '')}</span>
-                <span style="color:${mvCol};font-weight:700;">${mv ? (mv > 0 ? '+' : '') + mv + '%' : ''}</span>
-                ${dmHourBadge(d)} ${bet}
+                <span style="color:${mvCol};font-weight:700;">${mv ? (mvi.name ? mvi.name + ' ' : '') + (mv > 0 ? '+' : '') + mv + '%' : ''}</span>
+                ${dmHourBadge(d, it)} ${bet}
             </div>
         </div>
         <div class="today-score">${score}</div>

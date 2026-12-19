@@ -103,12 +103,12 @@ function renderBetCard(m, isActive = false) {
     const _note = betNotes[_key] || '';
     const noteHtml = _note ? `<div class="card-note">📝 ${escapeHtml(_note)}</div>` : '';
     const favBtn = `<button class="fav-btn ${_fav ? 'on' : ''}" data-key="${escapeHtml(_key)}" onclick="toggleFav(event, this.dataset.key)" aria-label="Избранное">${_fav ? '★' : '☆'}</button>`;
-    const _mv = dmMaxMove(m.dm);
+    const _mv = dmItemMove(m).pct;
     const dmHotClass = Math.abs(_mv) >= DM_HOT_PCT ? (_mv < 0 ? 'dm-hot-drop' : 'dm-hot-rise')
         : Math.abs(_mv) >= DM_WARM_PCT ? 'dm-warm' : '';
     const dmFinal = (m.dm && DM_FINISHED.includes(m.dm.status))
         ? '<span class="bet-halftime">🏁 Итог</span>' : '';
-    const hourBadge = dmHourBadge(m.dm);
+    const hourBadge = dmHourBadge(m.dm, m);
 
     // ★ УЛУЧШЕНИЕ 1: Цветной Score (исправлен баг: было matchScore, стало matchScoreColor)
     let matchScoreColor = 'var(--text-tertiary)';
@@ -269,10 +269,13 @@ function renderDayMovement(d, m) {
             ${x.hour_change_pct != null && Math.abs(x.hour_change_pct) >= 1 ? `<span class="dm-h">за 1ч: ${x.hour_change_pct > 0 ? '+' : ''}${x.hour_change_pct}%</span>` : ''}
         </div>`;
     }).join('');
-    const main = d.selections['2'] || d.selections[keys[0]];
+    // график — по исходу ставки; число снимков — моменты замера, а не строки по всем исходам
+    const betKey = dmBetSelection(m && m.bet);
+    const main = (betKey && d.selections[betKey]) || d.selections['2'] || d.selections[keys[0]];
     const spark = renderDmSpark(main.points || []);
+    const snapN = Math.max(...keys.map(k => Number(d.selections[k].count) || 0)) || d.snapshots_count;
     return `<div class="dm-box">
-        <div class="dm-title">📈 Движение кэфов <span style="opacity:.7;">• ${d.snapshots_count} сним.</span></div>
+        <div class="dm-title">📈 Движение кэфов <span style="opacity:.7;">• ${snapN} сним.</span></div>
         <div class="dm-chips">${chips}</div>
         ${spark}
         ${dmClvHtml(d, m)}
