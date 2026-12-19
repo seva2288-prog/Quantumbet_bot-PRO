@@ -276,6 +276,12 @@ def _persist_lm_picks(picks):
             'steam_move': (md.get('source') or 'line_movement') == 'line_movement',
             'clv_adjusted': True, 'score': 0,
             'probable': md.get('probable'),
+            # Line Movement: движение кэфа на момент ставки (окно матча в приложении)
+            'movement_pct': bb.get('movement_pct'),
+            'movement_hours': bb.get('movement_hours'),
+            'old_odds': bb.get('old_odds'),
+            'snapshots_count': bb.get('snapshots_count'),
+            'direction': bb.get('direction'),
         })
         added += 1
         new_picks.append(md)

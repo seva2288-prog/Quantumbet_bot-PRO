@@ -212,10 +212,13 @@ function dmMaxHour(d) {
     });
     return best;
 }
-function dmHourBadge(d) {
-    const h = dmMaxHour(d);
+// m — элемент списка со ставкой: тогда бейдж по исходу ставки, а не по любому исходу
+function dmHourBadge(d, m) {
+    const own = m ? dmBetSel(m) : null;
+    const h = own ? (Number(own.x.hour_change_pct) || 0) : dmMaxHour(d);
     if (Math.abs(h) < DM_HOUR_PCT) return '';
-    return `<span class="dm-hour ${h < 0 ? 'drop' : 'rise'}">⚡ ${h > 0 ? '+' : ''}${h}% за 60 мин</span>`;
+    const nm = own ? DM_SEL_NAMES[own.key] + ' ' : '';
+    return `<span class="dm-hour ${h < 0 ? 'drop' : 'rise'}">⚡ ${nm}${h > 0 ? '+' : ''}${h}% за 60 мин</span>`;
 }
 let dayFeed = [];
 async function loadDayFeed() {
@@ -247,16 +250,35 @@ function dmState(it) {
     if (it.result && it.result !== 'pending') return 'fin';
     return it.is_active ? 'soon' : 'live';
 }
+// время начала матча (it.date у ставок из истории — время, когда бот нашёл ставку)
+function dmMatchTimeStr(it) {
+    return String(it.match_time || (it.dm && it.dm.match_time) || it.date || '');
+}
 function dmTimeValue(it) {
-    const m = String(it.date || '').match(/(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})/);
+    const m = dmMatchTimeStr(it).match(/(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})/);
     if (m) return new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]).getTime();
-    const t = new Date(it.date).getTime();
+    const t = new Date(dmMatchTimeStr(it)).getTime();
     return isNaN(t) ? 0 : t;
 }
 const DM_BETKEY = {'П1': '1', 'P1': '1', '1': '1', 'Х': 'X', 'X': 'X', 'Н': 'X', 'П2': '2', 'P2': '2', '2': '2', '1Х': '1X', '1X': '1X', 'Х2': 'X2', 'X2': 'X2'};
+const DM_SEL_NAMES = {'1': 'П1', 'X': 'Х', '2': 'П2', '1X': '1Х', 'X2': 'Х2'};
 function dmBetSelection(label) {
-    const t = String(label || '').toUpperCase().replace(/\s+/g, '');
+    // у ставок Line Movement в метке есть стрелка: «П2 📉» -> «П2»
+    const t = String(label || '').toUpperCase().replace(/[^0-9A-ZА-ЯЁ]/g, '');
     return DM_BETKEY[t] || null;
+}
+// исход ставки в снимках: {key, x} или null
+function dmBetSel(m) {
+    const d = m && m.dm;
+    const key = m && m.odds ? dmBetSelection(m.bet) : null;
+    const x = key && d && d.selections ? d.selections[key] : null;
+    return x ? {key, x} : null;
+}
+// движение для карточки: по исходу ставки, если он есть, иначе самое сильное
+function dmItemMove(m) {
+    const own = dmBetSel(m);
+    if (own) return {pct: Number(own.x.change_pct) || 0, name: DM_SEL_NAMES[own.key]};
+    return {pct: dmMaxMove(m && m.dm), name: ''};
 }
 
 // автообновление вкладки «Матчи»: счёт, минуты, кэфы + уведомления о событиях
