@@ -441,6 +441,14 @@ def build_report(days=7, now=None):
         cl = []
     if cl:
         msg += ["", "<b>Бумага: карточки (за всё время):</b>"] + [html.escape(x) for x in cl]
+    try:
+        from botcore import live_probable
+        hl = live_probable.ht2_report_lines()
+    except Exception as e:
+        logger.error(f"ht2 report: {e}")
+        hl = []
+    if hl:
+        msg += ["", "<b>Бумага: лайв</b>"] + [html.escape(x) for x in hl]
     msg += [
             "", "<i>CLV = взятый кэф × справедливая вероятность Pinnacle без маржи перед стартом − 1. "
                 "Это ожидаемый ROI ставки; он сходится намного быстрее фактического.</i>"]

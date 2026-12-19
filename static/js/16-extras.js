@@ -393,6 +393,29 @@ async function loadPaperPage() {
     loadPaperCards();
     loadPaperLineups();
     loadPaperLive();
+    loadPaperHt2();
+}
+
+async function loadPaperHt2() {
+    const box = document.getElementById('paperHt2');
+    if (!box) return;
+    const d = await apiJson('/api/live_probable/ht2?t=' + Date.now());
+    if (d.status !== 'ok') { box.innerHTML = `<div style="font-size:11px;">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    const pct = v => v == null ? '—' : v + '%';
+    const recent = (d.recent || []).slice(0, 10).map(r => `<div class="bm-row">
+        <span>${escapeHtml(r.home || '')} – ${escapeHtml(r.away || '')} · ${escapeHtml((r.score || []).join(':'))} в перерыве · П1 @ ${r.odds ? fmtOdds(r.odds) : '—'} (модель ${r.model}%)</span>
+        <span>${r.result === 'won' ? '✅' : r.result === 'lost' ? '❌' : '⏳'}</span></div>`).join('');
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">Хозяин-фаворит (от 55% до матча по Pinnacle) проигрывает 2 мяча к перерыву → П1. Бэктест: побеждает в ${d.backtest.hit_rate}% против ${d.backtest.model}% по модели, безубыток при кэфе от ${d.backtest.breakeven_odds}. Сигналов мало (~1 в неделю), поэтому только бумага.</div>
+        <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
+            <div style="height:100%;width:${Math.min(100, Math.round(d.n / d.target * 100))}%;background:var(--emerald-400);"></div></div>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${d.n} из ${d.target} рассчитанных · ждут итога ${d.pending}</div>
+        <div class="tools-stats">
+            <div><b>${pct(d.hit_rate)}</b><span>прошло</span></div>
+            <div><b>${pct(d.model_hit_rate)}</b><span>ждали по модели</span></div>
+            <div><b style="color:${signColor(d.roi)};">${fmtSigned(d.roi)}</b><span>ROI</span></div>
+            <div><b>${d.avg_odds ?? '—'}</b><span>средний кэф</span></div>
+        </div>
+        ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние сигналы</div>${recent}</div>` : '<div style="font-size:10px;color:var(--text-tertiary);margin-top:8px;">Пока сигналов не было</div>'}`;
 }
 
 async function loadPaperLive() {

@@ -163,3 +163,36 @@ def test_enrich_live_adds_block():
     finally:
         time.time = orig
     assert items[0]['live_probable']['outcomes']
+
+
+def test_ht2_favourite_comeback_paper(tmp_path):
+    lp.set_path(str(tmp_path / 'lp.json'))
+    live_odds = _odds_for({'П1': 9.0})
+    state = {'fx': [_fixture(202, 'HT', 45, 0, 2)], 'ids': []}
+
+    def request(ep, params):
+        if ep == '/fixtures' and 'live' in params:
+            return {'response': state['fx']}
+        if ep == '/odds/live':
+            return {'response': [{'fixture': {'id': 202}, 'odds': []}]}
+        if ep == '/fixtures' and 'ids' in params:
+            return {'response': state['ids']}
+        return {}
+
+    pre = {'lh': 2.0, 'la': 0.8, 'p_home': 0.62, 'source': 'Pinnacle'}
+    lp.live_probable_job(request=request, parse_live=lambda r: (live_odds, []), pre_fetch=lambda fid: pre, now_ts=1000)
+    rec = lp._load()['202']['ht2']
+    assert rec['odds'] == 9.0 and rec['score'] == [0, 2] and 3 < rec['model'] < 25
+    # не фаворит или не −2 — сигнала нет
+    other = {'home': 'A', 'away': 'B', 'pre': dict(pre, p_home=0.4)}
+    assert not lp.ht2_check(other, 'HT', 45, 0, 2, 0, 0, live_odds, 1000)
+    other = {'home': 'A', 'away': 'B', 'pre': pre}
+    assert not lp.ht2_check(other, 'HT', 45, 0, 1, 0, 0, live_odds, 1000)
+    assert not lp.ht2_check(other, '2H', 60, 0, 2, 0, 0, live_odds, 1000)
+    # матч закончился 3:2 -> П1 зашла
+    state['fx'] = []
+    state['ids'] = [_fixture(202, 'FT', 90, 3, 2)]
+    lp.live_probable_job(request=request, parse_live=lambda r: (live_odds, []), now_ts=1300)
+    rep = lp.ht2_report(now_ts=1400)
+    assert rep['n'] == 1 and rep['hits'] == 1 and rep['roi'] == 800.0
+    assert "1/50" in lp.ht2_report_lines(now_ts=1400)[0]
