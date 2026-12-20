@@ -124,11 +124,32 @@ def fair_probabilities(odds_data, min_bookmakers=MIN_BOOKMAKERS, markets=None):
     return out
 
 
-def best_price(odds_data, key, stale_ratio=STALE_RATIO):
-    """Лучший коэффициент на исход среди букмекеров, без явно устаревших цен."""
+# Равные рынки: азиатская фора ±0.5 = тот же исход 1X2/двойного шанса (без возврата).
+# Конторы часто ставят на фору чуть выше: +0.3..0.7% к кэфу на истории (backtest/twin_prices).
+EQUIVALENTS = {
+    'home': (('ah_h_m05', 'фора 1 (−0.5)'),),
+    'away': (('ah_a_m05', 'фора 2 (−0.5)'),),
+    '1x': (('ah_h_p05', 'фора 1 (+0.5)'),),
+    'x2': (('ah_a_p05', 'фора 2 (+0.5)'),),
+}
+
+
+def best_price(odds_data, key, stale_ratio=STALE_RATIO, equivalents=True):
+    """Лучший коэффициент на исход среди букмекеров, без явно устаревших цен.
+    С equivalents=True учитывается и равная фора ±0.5; если она выше основного рынка,
+    к имени букмекера добавляется рынок: '1xBet · фора 1 (−0.5)'."""
     books = (odds_data or {}).get('all_bookmakers') or {}
-    quotes = sorted(((float(bm.get(key) or 0), name) for name, bm in books.items()
-                     if float(bm.get(key) or 0) > 1.0), reverse=True)
+    variants = ((key, None),) + (EQUIVALENTS.get(key, ()) if equivalents else ())
+    quotes = []
+    for name, bm in books.items():
+        best = None
+        for k, label in variants:
+            o = float((bm or {}).get(k) or 0)
+            if o > 1.0 and (best is None or o > best[0]):
+                best = (o, name if label is None else f"{name} · {label}")
+        if best:
+            quotes.append(best)
+    quotes.sort(reverse=True)
     while len(quotes) >= 3:
         rest = median(q for q, _ in quotes[1:])
         if quotes[0][0] <= rest * stale_ratio:
