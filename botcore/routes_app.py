@@ -8,7 +8,7 @@ from botcore.common import app, logger
 
 __all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
            'api_reviews', 'api_late85_signals', 'api_line_history', 'api_line_alerts', 'api_lineups',
-           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper']
+           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets']
 
 
 def _int_arg(name, default, lo, hi):
@@ -212,6 +212,15 @@ def api_live_probable_ht2():
 def api_paper():
     from botcore import app_extra
     return jsonify({'status': 'ok', **app_extra.paper_summary(_int_arg('limit', 30, 1, 200))})
+
+
+@app.route('/api/var_bets', methods=['GET'])
+def api_var_bets():
+    """Бумажные ставки ТБ/ТМ после отмены гола в 1-м тайме (botcore/var_bets.py)."""
+    from botcore import var_bets
+    rep = var_bets.build_report(_int_arg('days', 60, 1, 365))
+    rep['text'] = var_bets.format_report(rep)
+    return jsonify({'status': 'ok', **rep})
 
 
 @app.route('/api/cards_paper', methods=['GET'])

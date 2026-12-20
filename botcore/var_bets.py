@@ -1,0 +1,373 @@
+# -*- coding: utf-8 -*-
+"""
+Бумажные ставки после отмены гола в первом тайме: ТБ и ТМ (текущий счёт + 0.5).
+
+Зачем: после отмены гола по VAR линия и игроки какое-то время «помнят» снятый гол
+(пример: Dundee Utd — Kilmarnock, 16', БК держала 1:0 вместо 0:0). Проверяем на деле,
+какая из сторон тотала после отмены даёт плюс. Раньше здесь был пуш в Telegram об отмене —
+убран, вместо него бот сам записывает ставки и потом их рассчитывает.
+
+Что делает задача (каждые VAR_CHECK_SECONDS секунд, один запрос /fixtures?live=all — все матчи):
+  1. находит отмену гола: событие VAR («Goal cancelled», «Goal Disallowed - ...») или откат счёта
+     (тогда детали из /fixtures/events);
+  2. если отмена в первом тайме (статус 1H) — снимает лайв-кэфы (/odds/live) и записывает 4 ставки
+     по 1 единице на линию «голов сейчас + 0.5» (при 0:0 это ровно ТБ 0.5 / ТМ 0.5):
+       • ТБ и ТМ на весь матч;
+       • ТБ и ТМ на 1-й тайм.
+     Если кэфов сразу нет (линию часто закрывают на время VAR), пробует ещё ODDS_TRIES проходов
+     (~2.5 мин). Ставка без кэфа считается по проходимости, но в ROI не входит;
+  3. после матча рассчитывает: матч — по финальному счёту, 1-й тайм — по счёту перерыва.
+Повторно одну отмену не записывает; старые отмены у впервые увиденного матча (после деплоя) пропускает.
+Данные: var_bets.json на диске Render. Отчёт: GET /api/var_bets, вкладка «Бумага», по понедельникам в Telegram.
+"""
+import json
+import os
+from datetime import datetime, timedelta
+from threading import Lock
+
+from botcore.common import DATA_DIR, logger
+
+__all__ = ['var_bets_job', 'is_goal_cancel', 'build_report', 'format_report',
+           'send_weekly_report', 'set_path', 'MARKETS']
+
+FRESH_MINUTES = 3        # у впервые увиденного матча берём только отмены за последние N минут
+KEEP_HOURS = 6           # сколько хранить состояние лайв-матча после последнего появления
+ODDS_TRIES = 6           # сколько проходов ждать лайв-кэфы после отмены (×30 с)
+SETTLE_EVERY_MIN = 5     # как часто проверять итоги ушедших из лайва матчей
+TARGET = 50              # отмен с кэфами до первых выводов
+_FINISHED = ('FT', 'AET', 'PEN')
+_DEAD = ('PST', 'CANC', 'ABD', 'AWD', 'WO')
+
+# ключ -> (подпись, рынок в ответе _parse_live_odds, сторона)
+MARKETS = {
+    'ft_over': ('ТБ матч', 'ou', 'over'),
+    'ft_under': ('ТМ матч', 'ou', 'under'),
+    'h1_over': ('ТБ 1-й тайм', 'ou1h', 'over'),
+    'h1_under': ('ТМ 1-й тайм', 'ou1h', 'under'),
+}
+
+_DETAIL_RU = {
+    'goal cancelled': 'гол отменён',
+    'goal disallowed - offside': 'офсайд',
+    'goal disallowed - handball': 'игра рукой',
+    'goal disallowed - foul': 'фол',
+    'goal disallowed': 'гол отменён',
+}
+
+_path = None
+_lock = Lock()
+
+
+def set_path(p):
+    global _path
+    _path = p
+
+
+def _file():
+    return _path or os.path.join(DATA_DIR, 'var_bets.json')
+
+
+def _load():
+    try:
+        with open(_file(), 'r', encoding='utf-8') as fh:
+            d = json.load(fh)
+    except Exception:
+        d = {}
+    d.setdefault('live', {})
+    d.setdefault('bets', [])
+    return d
+
+
+def _save(d):
+    with _lock:
+        tmp = _file() + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump(d, fh, ensure_ascii=False)
+        os.replace(tmp, _file())
+
+
+def _api():
+    from botcore.football_api import football_api
+    return football_api._make_request
+
+
+def is_goal_cancel(ev):
+    """Событие API-Football -> True, если это отмена гола по VAR."""
+    if (ev.get('type') or '').lower() != 'var':
+        return False
+    det = (ev.get('detail') or '').lower()
+    return 'goal' in det and ('cancel' in det or 'disallow' in det)
+
+
+def _ev_key(ev):
+    t = ev.get('time') or {}
+    return 'var:%s:%s:%s:%s' % (t.get('elapsed'), t.get('extra'),
+                               (ev.get('team') or {}).get('id'), (ev.get('detail') or '').lower())
+
+
+def detail_ru(det):
+    d = (det or '').strip().lower()
+    return _DETAIL_RU.get(d) or ('гол отменён' + (f' ({det})' if det else ''))
+
+
+def _take_odds(bet, odds, score):
+    """Кэфы из разобранной лайв-линии на линию «голов сейчас + 0.5». -> True, если есть хоть один."""
+    line = '%.1f' % (sum(score) + 0.5)
+    got = {}
+    for k, (_lbl, mk, side) in MARKETS.items():
+        got[k] = (((odds or {}).get(mk) or {}).get(line) or {}).get(side)
+    if any(got.values()):
+        bet['line'], bet['score_at_odds'], bet['odds'] = line, list(score), got
+        return True
+    return False
+
+
+def _new_bet(f, ev, prev, score, el, now):
+    teams = f.get('teams') or {}
+    lg = f.get('league') or {}
+    fid = str((f.get('fixture') or {}).get('id'))
+    t = (ev or {}).get('time') or {}
+    return {
+        'id': '%s:%s' % (fid, _ev_key(ev) if ev else 'drop:%s' % el),
+        'fixture_id': fid,
+        'home': (teams.get('home') or {}).get('name'), 'away': (teams.get('away') or {}).get('name'),
+        'league': ', '.join(x for x in (lg.get('country'), lg.get('name')) if x),
+        'league_id': lg.get('id'),
+        'at': now.isoformat(timespec='seconds'), 'date': now.strftime('%Y-%m-%d'),
+        'minute': t.get('elapsed') or el, 'extra': t.get('extra'),
+        'team': ((ev or {}).get('team') or {}).get('name'),
+        'detail': detail_ru((ev or {}).get('detail')) if ev else 'счёт откатили',
+        'score': list(score), 'prev': list(prev) if prev else None,
+        'line': '%.1f' % (sum(score) + 0.5), 'odds': None, 'odds_tries': 0,
+        'ft': None, 'ht': None, 'status': 'pending',
+    }
+
+
+def _settle(bet, ft, ht):
+    bet['ft'], bet['ht'] = ft, ht
+    bet['status'] = 'settled'
+
+
+def bet_results(bet):
+    """{ключ рынка: 'won'/'lost'/None} по итогу матча."""
+    out = {}
+    line = float(bet.get('line') or 0.5)
+    for k, (_lbl, mk, side) in MARKETS.items():
+        sc = bet.get('ft') if mk == 'ou' else bet.get('ht')
+        if bet.get('status') != 'settled' or not isinstance(sc, list) or sc[0] is None:
+            out[k] = None
+            continue
+        over = sum(sc) > line
+        out[k] = 'won' if over == (side == 'over') else 'lost'
+    return out
+
+
+def var_bets_job(request=None, parse_live=None, now=None):
+    """Один проход. request/parse_live подменяются в тестах. -> число новых отмен со ставками."""
+    request = request or _api()
+    if parse_live is None:
+        from botcore.ht_stats import _parse_live_odds as parse_live
+    now = now or datetime.utcnow()
+    data = _load()
+    live_state, bets = data['live'], data['bets']
+    by_id = {b['id']: b for b in bets}
+    placed = 0
+
+    def fetch_odds(fid):
+        try:
+            return parse_live(request('/odds/live', {'fixture': fid}))[0]
+        except Exception as e:
+            logger.warning(f"var_bets odds {fid}: {e}")
+            return None
+
+    live = request('/fixtures', {'live': 'all'})
+    if live is None:
+        return 0
+    live_by_fid = {}
+    for f in live.get('response') or []:
+        fx = f.get('fixture') or {}
+        fid = str(fx.get('id'))
+        live_by_fid[fid] = f
+        g = f.get('goals') or {}
+        if g.get('home') is None or g.get('away') is None:
+            continue
+        score = [int(g['home']), int(g['away'])]
+        st = fx.get('status') or {}
+        el, short = st.get('elapsed') or 0, st.get('short')
+        rec = live_state.get(fid)
+        first = rec is None
+        if first:
+            rec = live_state[fid] = {'score': score, 'sent': []}
+        rec['seen'] = now.isoformat(timespec='seconds')
+        seen_keys = set(rec.get('sent') or [])
+        events = f.get('events')
+
+        found = []   # (событие или None, прежний счёт или None)
+        prev = rec.get('score') or score
+        if not first and (score[0] < prev[0] or score[1] < prev[1]):
+            evs = events
+            if not any(is_goal_cancel(e) for e in (evs or [])):
+                det = request('/fixtures/events', {'fixture': fid})
+                evs = (det or {}).get('response') or evs or []
+            cancels = [e for e in evs or [] if is_goal_cancel(e)]
+            ev = cancels[-1] if cancels else None
+            if ev is None or _ev_key(ev) not in seen_keys:
+                found.append((ev, prev))
+            if ev:
+                seen_keys.add(_ev_key(ev))
+            else:
+                rec['drop_el'] = el
+            events = evs
+
+        for ev in events or []:
+            if not is_goal_cancel(ev):
+                continue
+            k = _ev_key(ev)
+            if k in seen_keys:
+                continue
+            seen_keys.add(k)
+            ev_min = ((ev.get('time') or {}).get('elapsed')) or 0
+            if first and el - ev_min > FRESH_MINUTES:
+                continue
+            if rec.get('drop_el') is not None and abs(ev_min - rec['drop_el']) <= 5:
+                rec.pop('drop_el', None)
+                continue
+            found.append((ev, None))
+
+        for ev, p in found:
+            if short != '1H':
+                continue          # ставим только на отмены в первом тайме
+            bet = _new_bet(f, ev, p, score, el, now)
+            if bet['id'] in by_id:
+                continue
+            bet['odds_tries'] = 1
+            _take_odds(bet, fetch_odds(fid), score)
+            bets.append(bet)
+            by_id[bet['id']] = bet
+            placed += 1
+            logger.info(f"🚫 VAR-ставки: {bet['home']}–{bet['away']} {bet['minute']}' {score[0]}:{score[1]} "
+                        f"линия {bet['line']} кэфы {bet['odds']}")
+        rec['score'] = score
+        rec['sent'] = sorted(seen_keys)
+
+    # кэфы не пришли сразу — пробуем ещё несколько проходов, пока матч в 1-м тайме
+    for b in bets:
+        if b['status'] == 'pending' and b.get('odds') is None and b.get('odds_tries', 0) < ODDS_TRIES:
+            f = live_by_fid.get(b['fixture_id'])
+            st = ((f or {}).get('fixture') or {}).get('status') or {}
+            if not f or st.get('short') != '1H':
+                b['odds_tries'] = ODDS_TRIES
+                continue
+            b['odds_tries'] += 1
+            g = f.get('goals') or {}
+            sc = [int(g.get('home') or 0), int(g.get('away') or 0)]
+            if sum(sc) == sum(b['score']):        # после нового гола линия уже другая
+                if _take_odds(b, fetch_odds(b['fixture_id']), sc):
+                    b['odds_minute'] = st.get('elapsed')
+            else:
+                b['odds_tries'] = ODDS_TRIES
+
+    # итоги: раз в SETTLE_EVERY_MIN минут по матчам, которых уже нет в лайве
+    last = data.get('last_settle') or ''
+    if last < (now - timedelta(minutes=SETTLE_EVERY_MIN)).isoformat(timespec='seconds'):
+        data['last_settle'] = now.isoformat(timespec='seconds')
+        pend = sorted({b['fixture_id'] for b in bets
+                       if b['status'] == 'pending' and b['fixture_id'] not in live_by_fid})[:20]
+        if pend:
+            res = request('/fixtures', {'ids': '-'.join(pend)})
+            for f in (res or {}).get('response') or []:
+                fid = str((f.get('fixture') or {}).get('id'))
+                short = ((f.get('fixture') or {}).get('status') or {}).get('short')
+                g = f.get('goals') or {}
+                ht = ((f.get('score') or {}).get('halftime')) or {}
+                for b in bets:
+                    if b['fixture_id'] != fid or b['status'] != 'pending':
+                        continue
+                    if short in _FINISHED and g.get('home') is not None:
+                        _settle(b, [g['home'], g['away']], [ht.get('home'), ht.get('away')])
+                    elif short in _DEAD:
+                        b['status'] = 'void'
+
+    cutoff = (now - timedelta(hours=KEEP_HOURS)).isoformat(timespec='seconds')
+    for fid in [k for k, v in live_state.items() if (v.get('seen') or '') < cutoff]:
+        live_state.pop(fid, None)
+    try:
+        _save(data)
+    except Exception as e:
+        logger.warning(f"var_bets save: {e}")
+    return placed
+
+
+def build_report(days=60, now=None):
+    now = now or datetime.utcnow()
+    since = (now - timedelta(days=days)).strftime('%Y-%m-%d')
+    rows = [b for b in _load()['bets'] if b.get('date', '') >= since]
+    settled = [b for b in rows if b['status'] == 'settled']
+    markets = {}
+    for k, (lbl, _mk, _side) in MARKETS.items():
+        n = wins = priced = 0
+        pnl = odds_sum = 0.0
+        for b in settled:
+            r = bet_results(b).get(k)
+            if r is None:
+                continue
+            n += 1
+            wins += r == 'won'
+            o = (b.get('odds') or {}).get(k)
+            if o:
+                priced += 1
+                odds_sum += o
+                pnl += (o - 1) if r == 'won' else -1
+        markets[k] = {
+            'label': lbl, 'n': n, 'wins': wins,
+            'hit_rate': round(wins / n * 100, 1) if n else None,
+            'priced': priced, 'avg_odds': round(odds_sum / priced, 2) if priced else None,
+            'profit': round(pnl, 2), 'roi': round(pnl / priced * 100, 1) if priced else None,
+        }
+    recent = []
+    for b in sorted(rows, key=lambda x: x.get('at') or '', reverse=True)[:20]:
+        recent.append({
+            'home': b.get('home'), 'away': b.get('away'), 'league': b.get('league'),
+            'at': b.get('at'), 'minute': b.get('minute'), 'detail': b.get('detail'),
+            'score': b.get('score'), 'prev': b.get('prev'), 'line': b.get('line'),
+            'odds': b.get('odds') or {}, 'ft': b.get('ft'), 'ht': b.get('ht'),
+            'status': b['status'], 'results': bet_results(b),
+        })
+    return {
+        'days': days, 'target': TARGET, 'markets': markets, 'recent': recent,
+        'n': len(settled), 'n_priced': sum(1 for b in settled if b.get('odds')),
+        'pending': sum(1 for b in rows if b['status'] == 'pending'),
+    }
+
+
+def format_report(rep):
+    lines = [f"🚫 Отмена гола в 1-м тайме → ТБ/ТМ (голов сейчас + 0.5), {rep['days']} дн.",
+             f"Отмен рассчитано: {rep['n']} (с кэфами {rep['n_priced']}), ждут итога {rep['pending']}"]
+    for m in rep['markets'].values():
+        if not m['n']:
+            lines.append(f"• {m['label']}: пока нет")
+            continue
+        s = f"• {m['label']}: зашло {m['wins']}/{m['n']} ({m['hit_rate']:.0f}%)"
+        if m['priced']:
+            s += f", кэф {m['avg_odds']:.2f}, ROI {m['roi']:+.1f}% ({m['profit']:+.2f} ед.)"
+        lines.append(s)
+    if rep['n_priced'] < TARGET:
+        lines.append(f"Выводы рано: нужно {TARGET}+ отмен с кэфами.")
+    return '\n'.join(lines)
+
+
+def send_weekly_report():
+    from botcore import ops_digest
+    rep = build_report(60)
+    if not rep['n'] and not rep['pending']:
+        return False
+    text = format_report(rep)
+    try:
+        from botcore import app_tools
+        app_tools.add_review(text, kind='report', title='Отмена гола: ТБ/ТМ')
+    except Exception:
+        pass
+    ok, err = ops_digest.send_admin_message(text)
+    if not ok:
+        logger.warning(f"var_bets report: {err}")
+    return ok
