@@ -61,6 +61,7 @@ from botcore.routes_calib import *  # noqa: F401,F403
 from botcore.routes_data import *  # noqa: F401,F403
 from botcore.routes_lab import *  # noqa: F401,F403
 from botcore.routes_app import *  # noqa: F401,F403
+import botcore.iptv  # noqa: F401  (IPTV: каналы и подбор к матчу, видео — в VLC)
 from botcore.ops import *  # noqa: F401,F403
 from botcore.ht_stats import *  # noqa: F401,F403
 from botcore.ht_strategy import *  # noqa: F401,F403

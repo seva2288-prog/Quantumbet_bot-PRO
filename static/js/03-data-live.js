@@ -618,6 +618,7 @@ function renderLiveCard(m) {
                 </div>
                 <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
                     ${statusBadge}
+                    ${!isFinal && typeof iptvWatchBtnHtml === 'function' ? iptvWatchBtnHtml(m) : ''}
                 </div>
             </div>
             <div class="bet-stats" style="margin-top:10px;">

@@ -527,6 +527,9 @@ function showMatchDetail(match) {
     if ((match.result || 'pending') === 'pending' && (best.odds || match.odds)) {
         html += `<button class="btn btn-primary" style="width:100%;padding:9px;margin-bottom:12px;" onclick='quickBetFromMatch(${JSON.stringify(match).replace(/'/g, "&#39;")})'>✅ Поставил — записать в «Мои ставки»</button>`;
     }
+    if ((match.result || 'pending') === 'pending' && typeof iptvWatchBtnHtml === 'function') {
+        html += iptvWatchBtnHtml(match, 'width:100%;padding:9px;margin-bottom:12px;');
+    }
     html += renderDmDetail(match);
     html += match.fixture_id ? '<div id="mdExtras"></div>' : '<div id="bmCompare"></div>';
     html += renderRealOddsBox(match);
