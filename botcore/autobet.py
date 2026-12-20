@@ -451,6 +451,51 @@ class AutoBetManager:
 autobet_manager = AutoBetManager()
 
 
+def repair_1x2_pushes(records, bet_field):
+    """Раньше П1/П2 при ничьей считались возвратом (push). Пересчитывает такие записи
+    по текущим правилам; возвращает число исправленных."""
+    fixed = 0
+    for b in records:
+        if b.get('result') != 'push':
+            continue
+        hg, ag = b.get('home_goals'), b.get('away_goals')
+        if hg is None or ag is None:
+            continue
+        try:
+            res = determine_bet_result(b.get(bet_field, ''), int(hg), int(ag))
+        except Exception:
+            continue
+        if res == 'loss':
+            b['result'] = 'loss'
+            b['profit'] = -float(b.get('stake', 0) or 0)
+            fixed += 1
+    return fixed
+
+
+def repair_1x2_pushes_storage():
+    """Однократная правка истории и автоставок на диске (идемпотентно)."""
+    total = 0
+    try:
+        history = storage.load_history()
+        n = repair_1x2_pushes(history, 'bet')
+        if n:
+            storage.save_history(history)
+            logger.info(f"🛠 История: {n} ставок П1/П2 с ничьей пересчитаны push -> loss")
+        total += n
+    except Exception as e:
+        logger.error(f"repair_1x2_pushes history: {e}")
+    try:
+        bets = storage.autobet_load_all()
+        n = repair_1x2_pushes(bets, 'bet_type')
+        if n:
+            storage.autobet_save_all(bets)
+            logger.info(f"🛠 Автоставки: {n} ставок П1/П2 с ничьей пересчитаны push -> loss")
+        total += n
+    except Exception as e:
+        logger.error(f"repair_1x2_pushes autobets: {e}")
+    return total
+
+
 # ============================================================
 # ОПРЕДЕЛЕНИЕ РЕЗУЛЬТАТА СТАВКИ
 # ============================================================
@@ -466,10 +511,11 @@ def determine_bet_result(bet_type, home_goals, away_goals):
         return 'win' if total < line else ('push' if total == line else 'loss')
     if bt.strip() == '12' or bt.startswith('12 '):
         return 'win' if home_goals != away_goals else 'loss'
+    # П1/П2 — исход 1X2: ничья = проигрыш (возврата нет, это не «фора 0»)
     if 'п1' in bt or bt == '1':
-        return 'win' if home_goals > away_goals else ('push' if home_goals == away_goals else 'loss')
+        return 'win' if home_goals > away_goals else 'loss'
     if 'п2' in bt or bt == '2':
-        return 'win' if away_goals > home_goals else ('push' if home_goals == away_goals else 'loss')
+        return 'win' if away_goals > home_goals else 'loss'
     if '1x' in bt:
         return 'win' if home_goals >= away_goals else 'loss'
     if 'x2' in bt:
