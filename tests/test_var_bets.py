@@ -29,8 +29,8 @@ def var_ev(el, detail='Goal cancelled'):
             'player': {'name': 'Jesse Randall'}, 'type': 'Var', 'detail': detail}
 
 
-ODDS = {'ou': {'0.5': {'over': 1.12, 'under': 6.5}, '1.5': {'over': 1.6, 'under': 2.3}},
-        'ou1h': {'0.5': {'over': 1.9, 'under': 1.85}}}
+ODDS = {'ou': {'0.5': {'over': 1.12, 'under': 6.5}},
+        'ou1h': {'0.5': {'over': 1.9, 'under': 1.85}, '1.5': {'over': 2.6, 'under': 1.45}}}
 
 
 class Api:
@@ -74,7 +74,7 @@ def test_cancel_in_first_half_places_four_bets_once():
     assert run(api) == 0          # повторно ту же отмену не пишет
     b = vb._load()['bets']
     assert len(b) == 1 and b[0]['line'] == '0.5'
-    assert b[0]['odds'] == {'ft_over': 1.12, 'ft_under': 6.5, 'h1_over': 1.9, 'h1_under': 1.85}
+    assert b[0]['odds'] == {'h1_over': 1.9, 'h1_under': 1.85}
 
 
 def test_score_drop_then_event_is_one_bet():
@@ -116,7 +116,7 @@ def test_line_follows_score_and_retry_odds():
     api.odds = ODDS
     run(api, T0 + timedelta(seconds=30))
     b = vb._load()['bets'][0]
-    assert b['odds']['ft_over'] == 1.6 and b['odds']['h1_over'] is None
+    assert b['odds'] == {'h1_over': 2.6, 'h1_under': 1.45}
 
 
 def test_settle_and_report():
@@ -131,14 +131,27 @@ def test_settle_and_report():
     run(api, T0 + timedelta(minutes=120))
     b = vb._load()['bets'][0]
     assert b['status'] == 'settled'
-    assert vb.bet_results(b) == {'ft_over': 'won', 'ft_under': 'lost', 'h1_over': 'lost', 'h1_under': 'won'}
+    assert vb.bet_results(b) == {'h1_over': 'lost', 'h1_under': 'won'}
     rep = vb.build_report(60, now=T0 + timedelta(hours=3))
     m = rep['markets']
-    assert m['ft_over']['roi'] == 12.0 and m['ft_under']['roi'] == -100.0
-    assert m['h1_under']['roi'] == 85.0
+    assert m['h1_over']['roi'] == -100.0 and m['h1_under']['roi'] == 85.0
     assert rep['n'] == 1 and rep['pending'] == 0
-    assert 'ТБ матч' in vb.format_report(rep)
+    assert 'ТБ 1-й тайм' in vb.format_report(rep)
 
 
 def test_no_live_response():
     assert vb.var_bets_job(request=lambda e, p=None: None, parse_live=lambda r: ({}, [])) == 0
+
+
+def test_settle_at_half_time_from_live():
+    api = Api()
+    api.live = [fx(1, 14, 0, 0, events=[])]
+    run(api)
+    api.live = [fx(1, 16, 0, 0, events=[var_ev(16)])]
+    run(api)
+    h = fx(1, 45, 1, 0, events=[var_ev(16)], short='HT')
+    h['score'] = {'halftime': {'home': 1, 'away': 0}}
+    api.live = [h]
+    run(api, T0 + timedelta(minutes=1))
+    b = vb._load()['bets'][0]
+    assert b['status'] == 'settled' and vb.bet_results(b) == {'h1_over': 'won', 'h1_under': 'lost'}

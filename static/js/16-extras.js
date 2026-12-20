@@ -408,15 +408,14 @@ async function loadPaperVar() {
     const od = v => v ? fmtOdds(v) : '—';
     const recent = (d.recent || []).slice(0, 10).map(b => {
         const o = b.odds || {}, r = b.results || {};
-        const fin = b.status === 'void' ? ' · отменён' : (b.ft ? ` · итог ${b.ft.join(':')} (1т ${(b.ht || []).join(':')})` : '');
+        const fin = b.status === 'void' ? ' · отменён' : (b.ft ? ` · 1-й тайм ${(b.ht || []).join(':')}` : '');
         return `<div class="l85-item">
             <div style="font-weight:700;">${escapeHtml(b.home || '')} – ${escapeHtml(b.away || '')} <span style="color:var(--text-tertiary);font-weight:400;font-size:10px;">${escapeHtml(b.league || '')}</span></div>
             <div style="font-size:11px;color:var(--text-secondary);margin-top:3px;">${escapeHtml(String(b.minute))}' ${escapeHtml(b.detail || '')} · счёт ${escapeHtml((b.score || []).join(':'))}${b.prev ? ' (было ' + escapeHtml(b.prev.join(':')) + ')' : ''}${escapeHtml(fin)}</div>
-            <div style="font-size:11px;margin-top:3px;">Матч: ТБ ${escapeHtml(b.line)} @ ${od(o.ft_over)} ${ic(r.ft_over)} · ТМ ${escapeHtml(b.line)} @ ${od(o.ft_under)} ${ic(r.ft_under)}</div>
-            <div style="font-size:11px;">1-й тайм: ТБ ${escapeHtml(b.line)} @ ${od(o.h1_over)} ${ic(r.h1_over)} · ТМ ${escapeHtml(b.line)} @ ${od(o.h1_under)} ${ic(r.h1_under)}</div>
+            <div style="font-size:11px;margin-top:3px;">1-й тайм: ТБ ${escapeHtml(b.line)} @ ${od(o.h1_over)} ${ic(r.h1_over)} · ТМ ${escapeHtml(b.line)} @ ${od(o.h1_under)} ${ic(r.h1_under)}</div>
         </div>`;
     }).join('');
-    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">Гол отменили в 1-м тайме (VAR или откат счёта) → бот записывает по 1 ед. на ТБ и ТМ (голов сейчас + 0.5; при 0:0 это 0.5) на матч и на 1-й тайм по лайв-кэфу. Все лайв-матчи.</div>
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">Гол отменили в 1-м тайме (VAR или откат счёта) → бот записывает по 1 ед. на ТБ и ТМ 1-го тайма (голов сейчас + 0.5; при 0:0 это 0.5) по лайв-кэфу. Все лайв-матчи.</div>
         <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
             <div style="height:100%;width:${Math.min(100, Math.round(d.n_priced / d.target * 100))}%;background:var(--emerald-400);"></div></div>
         <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${d.n_priced} из ${d.target} отмен с кэфами · всего рассчитано ${d.n} · ждут итога ${d.pending}</div>

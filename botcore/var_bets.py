@@ -10,13 +10,11 @@
 Что делает задача (каждые VAR_CHECK_SECONDS секунд, один запрос /fixtures?live=all — все матчи):
   1. находит отмену гола: событие VAR («Goal cancelled», «Goal Disallowed - ...») или откат счёта
      (тогда детали из /fixtures/events);
-  2. если отмена в первом тайме (статус 1H) — снимает лайв-кэфы (/odds/live) и записывает 4 ставки
-     по 1 единице на линию «голов сейчас + 0.5» (при 0:0 это ровно ТБ 0.5 / ТМ 0.5):
-       • ТБ и ТМ на весь матч;
-       • ТБ и ТМ на 1-й тайм.
+  2. если отмена в первом тайме (статус 1H) — снимает лайв-кэфы (/odds/live) и записывает 2 ставки
+     по 1 единице на тотал 1-го тайма, линия «голов сейчас + 0.5» (при 0:0 это ровно ТБ 0.5 / ТМ 0.5).
      Если кэфов сразу нет (линию часто закрывают на время VAR), пробует ещё ODDS_TRIES проходов
      (~2.5 мин). Ставка без кэфа считается по проходимости, но в ROI не входит;
-  3. после матча рассчитывает: матч — по финальному счёту, 1-й тайм — по счёту перерыва.
+  3. в перерыве (или позже, если матч уже ушёл из лайва) рассчитывает по счёту 1-го тайма.
 Повторно одну отмену не записывает; старые отмены у впервые увиденного матча (после деплоя) пропускает.
 Данные: var_bets.json на диске Render. Отчёт: GET /api/var_bets, вкладка «Бумага», по понедельникам в Telegram.
 """
@@ -40,8 +38,6 @@ _DEAD = ('PST', 'CANC', 'ABD', 'AWD', 'WO')
 
 # ключ -> (подпись, рынок в ответе _parse_live_odds, сторона)
 MARKETS = {
-    'ft_over': ('ТБ матч', 'ou', 'over'),
-    'ft_under': ('ТМ матч', 'ou', 'under'),
     'h1_over': ('ТБ 1-й тайм', 'ou1h', 'over'),
     'h1_under': ('ТМ 1-й тайм', 'ou1h', 'under'),
 }
@@ -153,7 +149,7 @@ def bet_results(bet):
     out = {}
     line = float(bet.get('line') or 0.5)
     for k, (_lbl, mk, side) in MARKETS.items():
-        sc = bet.get('ft') if mk == 'ou' else bet.get('ht')
+        sc = bet.get('ht')
         if bet.get('status') != 'settled' or not isinstance(sc, list) or sc[0] is None:
             out[k] = None
             continue
@@ -267,6 +263,16 @@ def var_bets_job(request=None, parse_live=None, now=None):
             else:
                 b['odds_tries'] = ODDS_TRIES
 
+    # 1-й тайм кончился — рассчитываем сразу по счёту перерыва из лайва
+    for b in bets:
+        f = live_by_fid.get(b['fixture_id'])
+        if b['status'] != 'pending' or not f:
+            continue
+        short = ((f.get('fixture') or {}).get('status') or {}).get('short')
+        ht = ((f.get('score') or {}).get('halftime')) or {}
+        if short in ('HT', '2H', 'ET', 'BT', 'P') and ht.get('home') is not None and ht.get('away') is not None:
+            _settle(b, None, [ht['home'], ht['away']])
+
     # итоги: раз в SETTLE_EVERY_MIN минут по матчам, которых уже нет в лайве
     last = data.get('last_settle') or ''
     if last < (now - timedelta(minutes=SETTLE_EVERY_MIN)).isoformat(timespec='seconds'):
@@ -283,7 +289,8 @@ def var_bets_job(request=None, parse_live=None, now=None):
                 for b in bets:
                     if b['fixture_id'] != fid or b['status'] != 'pending':
                         continue
-                    if short in _FINISHED and g.get('home') is not None:
+                    ht_ok = ht.get('home') is not None and ht.get('away') is not None
+                    if ht_ok and short not in _DEAD and short not in ('NS', 'TBD', '1H'):
                         _settle(b, [g['home'], g['away']], [ht.get('home'), ht.get('away')])
                     elif short in _DEAD:
                         b['status'] = 'void'
@@ -341,7 +348,7 @@ def build_report(days=60, now=None):
 
 
 def format_report(rep):
-    lines = [f"🚫 Отмена гола в 1-м тайме → ТБ/ТМ (голов сейчас + 0.5), {rep['days']} дн.",
+    lines = [f"🚫 Отмена гола в 1-м тайме → ТБ/ТМ 1-го тайма (голов сейчас + 0.5), {rep['days']} дн.",
              f"Отмен рассчитано: {rep['n']} (с кэфами {rep['n_priced']}), ждут итога {rep['pending']}"]
     for m in rep['markets'].values():
         if not m['n']:
