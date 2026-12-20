@@ -1578,6 +1578,23 @@
         </div>
 
         <div class="setting-group">
+            <h2>📺 IPTV</h2>
+            <div class="setting-item" style="flex-direction:column;align-items:stretch;gap:8px;">
+                <div>
+                    <div class="label">Ссылка на плейлист (.m3u)</div>
+                    <div class="desc">Хранится только на этом телефоне. Каналы открываются в VLC, видео идёт напрямую, без сервера.</div>
+                </div>
+                <input id="iptvPlaylistInput" class="tools-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://..." style="width:100%;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button class="btn btn-primary" onclick="iptvSavePlaylist()" style="padding:6px 12px;font-size:11px;">💾 Сохранить</button>
+                    <button class="btn btn-outline" onclick="iptvOpen()" style="padding:6px 12px;font-size:11px;">📺 Каналы</button>
+                    <button class="btn btn-outline" onclick="iptvClearPlaylist()" style="padding:6px 12px;font-size:11px;">Удалить</button>
+                </div>
+                <div id="iptvSettingsStatus" style="font-size:10px;color:var(--text-tertiary);"></div>
+            </div>
+        </div>
+
+        <div class="setting-group">
             <h2>🎨 Тема</h2>
             <div class="setting-item">
                 <div>
@@ -2104,6 +2121,20 @@
     </div>
 </div>
 
+<div class="modal-overlay" id="iptvModal" style="z-index:10002;" onclick="if(event.target===this) iptvClose()">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="iptvTitle">📺 Каналы</h3>
+            <button class="modal-close" onclick="iptvClose()">✕</button>
+        </div>
+        <div id="iptvSuggest"></div>
+        <input id="iptvSearch" class="tools-input" type="search" placeholder="Поиск канала" style="width:100%;margin-bottom:8px;" oninput="iptvRenderList()">
+        <div id="iptvGroups" class="tools-chips" style="margin-bottom:8px;"></div>
+        <div id="iptvList"></div>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-top:8px;">Нужно бесплатное приложение VLC из App Store. ☆ — добавить в избранное.</div>
+    </div>
+</div>
+
 <div class="modal-overlay" id="matchDetailModal">
     <div class="modal">
         <div class="modal-header">
@@ -2210,10 +2241,10 @@
 <!-- ============================================================ -->
 <script src="{{ url_for('static', filename='js/01-core.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=25"></script>
-<script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=29"></script>
+<script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=30"></script>
 <script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/05-cards.js') }}?v=27"></script>
-<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=26"></script>
+<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=27"></script>
 <script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=26"></script>
 <script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/09-x2.js') }}?v=24"></script>
@@ -2225,5 +2256,6 @@
 <script src="{{ url_for('static', filename='js/15-tools.js') }}?v=27"></script>
 <script src="{{ url_for('static', filename='js/16-extras.js') }}?v=6"></script>
 <script src="{{ url_for('static', filename='js/17-design.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/18-iptv.js') }}?v=1"></script>
 </body>
 </html>   
