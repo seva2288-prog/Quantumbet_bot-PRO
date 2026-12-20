@@ -61,6 +61,7 @@ __all__ = [
     'schedule_autobet',
     'schedule_clv_tracker',
     'schedule_late85',
+    'schedule_var_alerts',
     'schedule_lineups',
     'schedule_cards_paper',
     'schedule_app_extras',
@@ -278,6 +279,23 @@ def schedule_late85():
     )
     scheduler.start()
     logger.info("⏱ late85: трекинг лайв-кэфов на 85' каждые 2 мин")
+
+
+def schedule_var_alerts():
+    """Пуш об отмене гола по VAR: опрос всех лайв-матчей каждые VAR_ALERT_SECONDS секунд."""
+    if not getattr(Config, 'VAR_ALERTS_ENABLED', True):
+        return
+    from botcore import var_alerts
+    sec = max(15, int(getattr(Config, 'VAR_ALERT_SECONDS', 30)))
+    scheduler = BackgroundScheduler(timezone='Europe/Moscow')
+    scheduler.add_job(
+        func=safe_job(var_alerts.var_alerts_job, "var_alerts"),
+        trigger='interval', seconds=sec, id='var_alerts',
+        replace_existing=True, max_instances=1,
+        misfire_grace_time=sec, coalesce=True
+    )
+    scheduler.start()
+    logger.info(f"🚫 VAR: проверка отмен голов во всех лайв-матчах каждые {sec} с")
 
 
 def schedule_lineups():

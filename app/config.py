@@ -102,6 +102,9 @@ class Config:
     HT2_PAPER_ENABLED = os.getenv("HT2_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
     HT2_FAV_MIN = float(os.getenv("HT2_FAV_MIN", "55"))
     LATE85_ODDS_MIN = float(os.getenv("LATE85_ODDS_MIN", "2.4"))
+    # Пуш в Telegram об отмене гола по VAR во всех лайв-матчах (botcore/var_alerts.py)
+    VAR_ALERTS_ENABLED = os.getenv("VAR_ALERTS_ENABLED", "true").lower() in ("1", "true", "yes")
+    VAR_ALERT_SECONDS = int(os.getenv("VAR_ALERT_SECONDS", "30"))
     MARKET_MAX_PICKS = int(os.getenv("MARKET_MAX_PICKS", "10"))
     MARKET_MIN_EDGE = float(os.getenv("MARKET_MIN_EDGE", "2"))    # %, минимальный перевес
     MARKET_MAX_EDGE = float(os.getenv("MARKET_MAX_EDGE", "15"))   # %, выше — вероятно ошибка в линии

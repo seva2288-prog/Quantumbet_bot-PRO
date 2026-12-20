@@ -114,6 +114,7 @@ if __name__ == "__main__":
     schedule_autobet()
     schedule_clv_tracker()
     schedule_late85()
+    schedule_var_alerts()
     schedule_lineups()
     schedule_cards_paper()
     schedule_app_extras()
