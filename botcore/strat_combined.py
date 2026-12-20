@@ -307,12 +307,21 @@ def update_pending_bets():
     Обновляет pending-ставки.
     ★ ФИКС: Делает один батч-запрос по дате вместо 100 запросов.
     """
+    # старые П1/П2 с ничьей были записаны как возврат — исправляем (идемпотентно)
+    fixed = 0
+    try:
+        from botcore.autobet import repair_1x2_pushes_storage
+        fixed = repair_1x2_pushes_storage()
+    except Exception as e:
+        logger.error(f"repair_1x2_pushes: {e}")
     history = storage.load_history()
     updated = 0
     live_updated = 0
     
     # Группируем pending ставки по датам матчей
     pending_bets = [b for b in history if b.get('result') in ('pending', None)]
+    if fixed:
+        recalc_stats()
     if not pending_bets:
         return {'ft': 0, 'live': 0}
         
