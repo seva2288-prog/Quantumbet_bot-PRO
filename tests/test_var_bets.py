@@ -83,10 +83,40 @@ def test_score_drop_then_event_is_one_bet():
     run(api)
     api.live = [fx(1, 16, 0, 0, events=[])]
     api.events = []
-    assert run(api) == 1          # откат счёта без события VAR
+    assert run(api) == 0          # откат счёта без события VAR — не ставим
     api.live = [fx(1, 17, 0, 0, events=[var_ev(16)])]
-    assert run(api) == 0          # событие пришло позже — та же отмена
-    assert vb._load()['bets'][0]['prev'] == [1, 0]
+    assert run(api) == 1          # событие пришло позже — ставим, счёт до отмены из отката
+    assert run(api) == 0
+    b = vb._load()['bets']
+    assert len(b) == 1 and b[0]['prev'] == [1, 0]
+
+
+def test_score_flicker_without_var_no_bets():
+    api = Api()
+    api.events = []
+    for i, sc in enumerate([(0, 1), (0, 0), (0, 1), (0, 0), (0, 1), (0, 0)]):
+        api.live = [fx(1, 20 + i, *sc, events=[])]
+        assert run(api, T0 + timedelta(seconds=30 * i)) == 0
+    assert vb._load()['bets'] == []
+
+
+def test_one_bet_per_match():
+    api = Api()
+    api.live = [fx(1, 10, 0, 0, events=[])]
+    run(api)
+    api.live = [fx(1, 12, 0, 0, events=[var_ev(12)])]
+    assert run(api) == 1
+    api.live = [fx(1, 30, 0, 0, events=[var_ev(12), var_ev(30, 'Goal Disallowed - offside')])]
+    assert run(api) == 0
+    assert len(vb._load()['bets']) == 1
+
+
+def test_old_drop_records_and_duplicates_cleaned():
+    bets = [{'id': '5:drop:25', 'fixture_id': '5'}, {'id': '5:drop:26', 'fixture_id': '5'},
+            {'id': '7:var:3:None:1:goal cancelled', 'fixture_id': '7'},
+            {'id': '7:var:20:None:1:goal cancelled', 'fixture_id': '7'}]
+    vb._save({'live': {}, 'bets': bets})
+    assert [b['id'] for b in vb._load()['bets']] == ['7:var:3:None:1:goal cancelled']
 
 
 def test_second_half_cancel_ignored():

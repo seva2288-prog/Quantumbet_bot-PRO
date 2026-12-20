@@ -8,14 +8,16 @@
 убран, вместо него бот сам записывает ставки и потом их рассчитывает.
 
 Что делает задача (каждые VAR_CHECK_SECONDS секунд, один запрос /fixtures?live=all — все матчи):
-  1. находит отмену гола: событие VAR («Goal cancelled», «Goal Disallowed - ...») или откат счёта
-     (тогда детали из /fixtures/events);
+  1. находит отмену гола: только событие VAR («Goal cancelled», «Goal Disallowed - ...»).
+     Откат счёта сам по себе не считается (API-Football иногда «мигает» счётом 0:1 ↔ 0:0):
+     при откате бот запрашивает /fixtures/events и ставит, только если там есть VAR;
+     если событие VAR придёт позже — ставка пишется тогда, с прежним счётом из отката;
   2. если отмена в первом тайме (статус 1H) — снимает лайв-кэфы (/odds/live) и записывает 2 ставки
      по 1 единице на тотал 1-го тайма, линия «голов сейчас + 0.5» (при 0:0 это ровно ТБ 0.5 / ТМ 0.5).
      Если кэфов сразу нет (линию часто закрывают на время VAR), пробует ещё ODDS_TRIES проходов
      (~2.5 мин). Ставка без кэфа считается по проходимости, но в ROI не входит;
   3. в перерыве (или позже, если матч уже ушёл из лайва) рассчитывает по счёту 1-го тайма.
-Повторно одну отмену не записывает; старые отмены у впервые увиденного матча (после деплоя) пропускает.
+Одна запись на матч (ставим только в 1-м тайме); повторно одну отмену не записывает; старые отмены у впервые увиденного матча (после деплоя) пропускает.
 Данные: var_bets.json на диске Render. Отчёт: GET /api/var_bets, вкладка «Бумага», по понедельникам в Telegram.
 """
 import json
@@ -71,7 +73,19 @@ def _load():
         d = {}
     d.setdefault('live', {})
     d.setdefault('bets', [])
+    d['bets'] = _clean(d['bets'])
     return d
+
+
+def _clean(bets):
+    """Убирает записи без события VAR (откат счёта, до 20.12.2026) и дубли: одна запись на матч."""
+    out, seen = [], set()
+    for b in bets:
+        if ':drop:' in str(b.get('id')) or b.get('fixture_id') in seen:
+            continue
+        seen.add(b.get('fixture_id'))
+        out.append(b)
+    return out
 
 
 def _save(d):
@@ -207,12 +221,12 @@ def var_bets_job(request=None, parse_live=None, now=None):
                 evs = (det or {}).get('response') or evs or []
             cancels = [e for e in evs or [] if is_goal_cancel(e)]
             ev = cancels[-1] if cancels else None
-            if ev is None or _ev_key(ev) not in seen_keys:
-                found.append((ev, prev))
-            if ev:
+            if ev is not None:
+                if _ev_key(ev) not in seen_keys:
+                    found.append((ev, prev))
                 seen_keys.add(_ev_key(ev))
             else:
-                rec['drop_el'] = el
+                rec['drop_el'], rec['drop_prev'] = el, prev     # ждём событие VAR; без него не ставим
             events = evs
 
         for ev in events or []:
@@ -225,14 +239,17 @@ def var_bets_job(request=None, parse_live=None, now=None):
             ev_min = ((ev.get('time') or {}).get('elapsed')) or 0
             if first and el - ev_min > FRESH_MINUTES:
                 continue
+            p = None
             if rec.get('drop_el') is not None and abs(ev_min - rec['drop_el']) <= 5:
                 rec.pop('drop_el', None)
-                continue
-            found.append((ev, None))
+                p = rec.pop('drop_prev', None)
+            found.append((ev, p))
 
         for ev, p in found:
             if short != '1H':
                 continue          # ставим только на отмены в первом тайме
+            if ev is None or any(b['fixture_id'] == fid for b in bets):
+                continue          # только с событием VAR и одна запись на матч
             bet = _new_bet(f, ev, p, score, el, now)
             if bet['id'] in by_id:
                 continue
