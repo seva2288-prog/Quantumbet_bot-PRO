@@ -154,6 +154,38 @@ def alert_text(rec, drops, offers):
     return '\n'.join(lines)
 
 
+LATE_SOURCE = 'paper_late_value'
+
+
+def late_pick(odds_data, rec, kick_ts, now_ts, record=None):
+    """Поздний скан: за LATE_SCAN_HOURS ч до начала — лучшая ставка с перевесом над честной ценой
+    Pinnacle (market.pick_best_bet) в бумагу paper_late_value. Одна запись на матч.
+    -> строка ставки или None."""
+    if not getattr(Config, 'LATE_SCAN_ENABLED', True) or rec.get('late'):
+        return None
+    left = (kick_ts or 0) - now_ts
+    if not (0 < left <= float(getattr(Config, 'LATE_SCAN_HOURS', 3)) * 3600):
+        return None
+    row = market.pick_best_bet(odds_data,
+                               min_edge=float(getattr(Config, 'LATE_SCAN_MIN_EDGE', 2)) / 100,
+                               max_edge=float(getattr(Config, 'MARKET_MAX_EDGE', market.MAX_EDGE * 100)) / 100)
+    if not row or not market._is_sharp(row.get('prob_source')) or market._is_sharp(row.get('bookmaker')):
+        return None
+    if record is None:
+        from botcore import clv_tracker
+        record = clv_tracker.record_pick
+    match = {'fixture_id': rec.get('fid'), 'home': rec.get('home'), 'away': rec.get('away'),
+             'league': rec.get('league'),
+             'match_time': (datetime(1970, 1, 1) + timedelta(seconds=kick_ts + 3 * 3600)).strftime('%d.%m.%Y %H:%M')}
+    if record(match, source=LATE_SOURCE, best_bet=row):
+        rec['late'] = {'at': int(now_ts), 'label': row['label'], 'odds': row['odds'],
+                       'book': row['bookmaker'], 'edge': row['edge']}
+        logger.info(f"📝 Поздний скан: {rec.get('home')} – {rec.get('away')} {row['label']} @ {row['odds']} "
+                    f"({row['bookmaker']}, перевес {row['edge']:+.1f}%)")
+        return row
+    return None
+
+
 def line_watch_job(fixtures=None, fetch_league=None, notify=None, now=None):
     """Снимок линии Pinnacle по лигам приложения + пуш о падениях. -> число новых точек."""
     if not getattr(Config, 'LINE_WATCH_ENABLED', True):
@@ -189,9 +221,13 @@ def line_watch_job(fixtures=None, fetch_league=None, notify=None, now=None):
                 key = str(f['fixture_id'])
                 rec = state.setdefault(key, {})
                 rec.update({'home': f.get('home'), 'away': f.get('away'), 'league': f.get('league'),
-                            'ts': f.get('ts'), 'book': sp[0]})
+                            'ts': f.get('ts'), 'book': sp[0], 'fid': f['fixture_id']})
                 if add_point(rec, sp[1], now_ts):
                     added += 1
+                try:
+                    late_pick(fo, rec, f.get('ts'), now_ts)
+                except Exception as e:
+                    logger.error(f"late_pick {key}: {e}")
                 drops = check_drops(rec)
                 if not drops:
                     continue

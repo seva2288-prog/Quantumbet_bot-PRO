@@ -86,6 +86,8 @@ def set_db_path(path):
                 settled_at TEXT,
                 UNIQUE(fixture_id, selection, source)
             )""")
+        # 20.12.2026: пары двойного шанса переведены в бумагу — старые записи тоже (идемпотентно)
+        c.execute("UPDATE OR IGNORE clv_picks SET source = 'paper_dc_pair' WHERE source = 'dc_pair'")
 
 
 def _conn():

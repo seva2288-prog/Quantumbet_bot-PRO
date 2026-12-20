@@ -136,6 +136,12 @@ class Config:
     LINE_DROP_ALERT_PCT = float(os.getenv("LINE_DROP_ALERT_PCT", "10"))
     # пуш о падении — только если у какой-то конторы кэф выше честной цены Pinnacle на столько %
     LINE_ALERT_MIN_EDGE = float(os.getenv("LINE_ALERT_MIN_EDGE", "2"))
+    # Поздний скан (бумага paper_late_value): на тех же снимках линии за LATE_SCAN_HOURS ч до начала
+    # ищем исход, где кэф конторы выше честной цены Pinnacle на LATE_SCAN_MIN_EDGE..MARKET_MAX_EDGE %.
+    # Ближе к началу Pinnacle уже сдвинулся, мягкие конторы ещё нет. Без новых запросов к API.
+    LATE_SCAN_ENABLED = os.getenv("LATE_SCAN_ENABLED", "true").lower() in ("1", "true", "yes")
+    LATE_SCAN_HOURS = float(os.getenv("LATE_SCAN_HOURS", "3"))
+    LATE_SCAN_MIN_EDGE = float(os.getenv("LATE_SCAN_MIN_EDGE", "2"))
     # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
     # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
     AUTO_SEARCH_ENABLED = os.getenv("AUTO_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")

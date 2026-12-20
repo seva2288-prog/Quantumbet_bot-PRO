@@ -122,12 +122,14 @@ class AutoBetManager:
             logger.error(f"AutoBetManager.place_bet: {e}")
             return False
 
-    # ---------- Пары двойного шанса: П2+X2 и П1+1X ----------
-    # Ставка, если оба исхода пары двигаются в одну сторону (оба растут или оба падают).
-    # Каждая нога — виртуальная ставка, 1.5% банка. Одна пара — одна ставка на ногу.
-    DC_PAIR_STAKE_PCT = 0.015
+    # ---------- Пары двойного шанса: П2+X2 и П1+1X (бумага) ----------
+    # Сигнал: оба исхода пары двигаются в одну сторону (оба растут или оба падают).
+    # С 20.12.2026 это бумажная стратегия paper_dc_pair: в банк автоставок и итоги не идёт,
+    # только CLV-учёт. Причина: 110 живых ставок, CLV −5.7%, ROI −14% — цену с честной
+    # вероятностью Pinnacle стратегия не сравнивает. Одна пара — одна запись на ногу.
     DC_PAIR_MIN_MOVE = 1.0     # минимум % движения каждого кэфа
     DC_PAIR_MAX_MOVE = 50.0    # выше — считаем ошибкой данных
+    DC_PAIR_SOURCE = 'paper_dc_pair'
     DC_PAIR_DEFS = (
         (('1X2', '2', 'П2'), ('DC', 'X2', 'X2')),
         (('1X2', '1', 'П1'), ('DC', '1X', '1X')),
@@ -137,6 +139,7 @@ class AutoBetManager:
         if not self.enabled:
             return 0
         try:
+            from botcore import clv_tracker
             now_msk = datetime.utcnow() + timedelta(hours=3)
             cutoff = (datetime.utcnow() - timedelta(hours=72)).strftime('%Y-%m-%d %H:%M:%S')
             rows = storage.get_snapshots_since(cutoff)
@@ -155,10 +158,6 @@ class AutoBetManager:
                     return None, None
                 return pts[-1][1], (pts[-1][1] / pts[0][1] - 1) * 100
 
-            state = self.get_state()
-            stake = round(state['bank'] * self.DC_PAIR_STAKE_PCT, 2)
-            if state['bank'] <= 0 or stake < 1:
-                return 0
             placed = 0
             for fid, m in meta.items():
                 try:
@@ -178,30 +177,15 @@ class AutoBetManager:
                     if (p1 > 0) != (p2 > 0):
                         continue
                     for bt, odds in ((bt1, o1), (bt2, o2)):
-                        key = f"{m.get('home')}_{m.get('away')}_{m.get('match_time', '')}_{bt}_DCPAIR"
-                        ok = storage.autobet_insert(
-                            match_key=key,
-                            home=m.get('home', ''), away=m.get('away', ''),
-                            league=m.get('league', ''), match_time=m.get('match_time', ''),
-                            fixture_id=fid,
-                            bet_label=f"{bt} (пара, оба {'↑' if p1 > 0 else '↓'})",
-                            bet_type=bt, odds=odds, stake=stake,
-                            ev=0, prob=0, bookmaker='DC-пара',
-                        )
-                        if ok:
+                        if clv_tracker.record_pick(
+                                {'fixture_id': fid, 'home': m.get('home', ''), 'away': m.get('away', ''),
+                                 'league': m.get('league', ''), 'match_time': m.get('match_time', '')},
+                                source=self.DC_PAIR_SOURCE,
+                                best_bet={'type': bt, 'label': bt, 'odds': odds, 'bookmaker': 'DC-пара'}):
                             placed += 1
-                            try:
-                                from botcore import clv_tracker
-                                clv_tracker.record_pick(
-                                    {'fixture_id': fid, 'home': m.get('home', ''), 'away': m.get('away', ''),
-                                     'league': m.get('league', ''), 'match_time': m.get('match_time', '')},
-                                    source='dc_pair',
-                                    best_bet={'type': bt, 'label': bt, 'odds': odds, 'bookmaker': 'DC-пара'})
-                            except Exception as e:
-                                logger.error(f"CLV-учёт пары DC: {e}")
-                            logger.info(f"💸 ПАРА DC: {m.get('home')} vs {m.get('away')} {bt} @ {odds}")
+                            logger.info(f"📝 Бумага, пара DC: {m.get('home')} vs {m.get('away')} {bt} @ {odds}")
             if placed:
-                logger.info(f"💸 Ставок по парам двойного шанса: {placed}")
+                logger.info(f"📝 Бумажных ставок по парам двойного шанса: {placed}")
             return placed
         except Exception as e:
             logger.error(f"place_dc_pairs: {e}")

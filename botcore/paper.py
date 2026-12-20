@@ -27,7 +27,8 @@ RULES = {
     'paper_nl_draw': (88, 'X', 0.15, 0.25),
     'paper_pt_home': (94, 'П1', 0.75, 1.0),
 }
-NAMES = {'paper_nl_draw': 'Бумага: ничья Эредивизи', 'paper_pt_home': 'Бумага: гранды Португалии дома'}
+NAMES = {'paper_nl_draw': 'Бумага: ничья Эредивизи', 'paper_pt_home': 'Бумага: гранды Португалии дома',
+         'paper_dc_pair': 'Бумага: пары двойного шанса', 'paper_late_value': 'Бумага: поздний скан (за 3 ч)'}
 
 
 def is_paper(source):

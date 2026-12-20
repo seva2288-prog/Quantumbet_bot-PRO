@@ -237,7 +237,8 @@ SOURCE_NAMES = {'line_movement': 'Line Movement', '70_percent': 'Топ (70%+)',
                 'tm25_premium': 'ТМ 2.5', 'tm25_standard': 'ТМ 2.5', 'x2': 'X2',
                 'probable': 'Вероятные исходы',
                 'paper_nl_draw': 'Бумага: ничья Эредивизи', 'paper_pt_home': 'Бумага: гранды Португалии дома',
-                'paper_lineup': 'Бумага: составы', 'paper_lineup_inv': 'Бумага: составы (инверсия)'}
+                'paper_lineup': 'Бумага: составы', 'paper_lineup_inv': 'Бумага: составы (инверсия)',
+                'paper_dc_pair': 'Бумага: пары двойного шанса', 'paper_late_value': 'Бумага: поздний скан'}
 
 
 def _week(s):
