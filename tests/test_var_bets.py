@@ -1,0 +1,157 @@
+# -*- coding: utf-8 -*-
+"""Бумажные ставки ТБ/ТМ после отмены гола в 1-м тайме. Без сети."""
+from datetime import datetime, timedelta
+
+import pytest
+
+from botcore import var_bets as vb
+
+
+@pytest.fixture(autouse=True)
+def tmp_file(tmp_path):
+    vb.set_path(str(tmp_path / 'var.json'))
+    yield
+    vb.set_path(None)
+
+
+def fx(fid, el, h, a, events=None, short='1H'):
+    d = {'fixture': {'id': fid, 'status': {'short': short, 'elapsed': el}},
+         'league': {'id': 179, 'name': 'Premiership', 'country': 'Scotland'},
+         'teams': {'home': {'id': 1, 'name': 'Dundee Utd'}, 'away': {'id': 2, 'name': 'Kilmarnock'}},
+         'goals': {'home': h, 'away': a}}
+    if events is not None:
+        d['events'] = events
+    return d
+
+
+def var_ev(el, detail='Goal cancelled'):
+    return {'time': {'elapsed': el, 'extra': None}, 'team': {'id': 1, 'name': 'Dundee Utd'},
+            'player': {'name': 'Jesse Randall'}, 'type': 'Var', 'detail': detail}
+
+
+ODDS = {'ou': {'0.5': {'over': 1.12, 'under': 6.5}},
+        'ou1h': {'0.5': {'over': 1.9, 'under': 1.85}, '1.5': {'over': 2.6, 'under': 1.45}}}
+
+
+class Api:
+    def __init__(self):
+        self.live, self.events, self.final, self.calls = [], [], [], []
+        self.odds = ODDS
+
+    def __call__(self, endpoint, params=None):
+        self.calls.append(endpoint)
+        if endpoint == '/fixtures':
+            if params and params.get('ids'):
+                return {'response': self.final}
+            return {'response': self.live}
+        if endpoint == '/fixtures/events':
+            return {'response': self.events}
+        if endpoint == '/odds/live':
+            return {'odds': self.odds}
+        return {'response': []}
+
+
+T0 = datetime(2026, 12, 20, 15, 0, 0)
+
+
+def run(api, now=T0):
+    return vb.var_bets_job(request=api, parse_live=lambda r: (r['odds'], []), now=now)
+
+
+def test_is_goal_cancel():
+    assert vb.is_goal_cancel(var_ev(1))
+    assert vb.is_goal_cancel(var_ev(1, 'Goal Disallowed - offside'))
+    assert not vb.is_goal_cancel(var_ev(1, 'Goal confirmed'))
+    assert not vb.is_goal_cancel(var_ev(1, 'Penalty cancelled'))
+
+
+def test_cancel_in_first_half_places_four_bets_once():
+    api = Api()
+    api.live = [fx(1, 14, 0, 0, events=[])]
+    assert run(api) == 0
+    api.live = [fx(1, 16, 0, 0, events=[var_ev(16)])]
+    assert run(api) == 1
+    assert run(api) == 0          # повторно ту же отмену не пишет
+    b = vb._load()['bets']
+    assert len(b) == 1 and b[0]['line'] == '0.5'
+    assert b[0]['odds'] == {'h1_over': 1.9, 'h1_under': 1.85}
+
+
+def test_score_drop_then_event_is_one_bet():
+    api = Api()
+    api.live = [fx(1, 15, 1, 0, events=[])]
+    run(api)
+    api.live = [fx(1, 16, 0, 0, events=[])]
+    api.events = []
+    assert run(api) == 1          # откат счёта без события VAR
+    api.live = [fx(1, 17, 0, 0, events=[var_ev(16)])]
+    assert run(api) == 0          # событие пришло позже — та же отмена
+    assert vb._load()['bets'][0]['prev'] == [1, 0]
+
+
+def test_second_half_cancel_ignored():
+    api = Api()
+    api.live = [fx(1, 60, 0, 0, events=[], short='2H')]
+    run(api)
+    api.live = [fx(1, 61, 0, 0, events=[var_ev(61)], short='2H')]
+    assert run(api) == 0
+    assert vb._load()['bets'] == []
+
+
+def test_old_cancel_on_first_sight_skipped():
+    api = Api()
+    api.live = [fx(1, 30, 0, 0, events=[var_ev(10)])]
+    assert run(api) == 0
+
+
+def test_line_follows_score_and_retry_odds():
+    api = Api()
+    api.odds = {}
+    api.live = [fx(1, 20, 1, 0, events=[])]
+    run(api)
+    api.live = [fx(1, 21, 1, 0, events=[var_ev(21)])]   # отменили второй гол, счёт 1:0
+    assert run(api) == 1
+    b = vb._load()['bets'][0]
+    assert b['line'] == '1.5' and b['odds'] is None
+    api.odds = ODDS
+    run(api, T0 + timedelta(seconds=30))
+    b = vb._load()['bets'][0]
+    assert b['odds'] == {'h1_over': 2.6, 'h1_under': 1.45}
+
+
+def test_settle_and_report():
+    api = Api()
+    api.live = [fx(1, 14, 0, 0, events=[])]
+    run(api)
+    api.live = [fx(1, 16, 0, 0, events=[var_ev(16)])]
+    run(api)
+    api.live = []
+    api.final = [{'fixture': {'id': 1, 'status': {'short': 'FT'}}, 'goals': {'home': 2, 'away': 0},
+                  'score': {'halftime': {'home': 0, 'away': 0}}}]
+    run(api, T0 + timedelta(minutes=120))
+    b = vb._load()['bets'][0]
+    assert b['status'] == 'settled'
+    assert vb.bet_results(b) == {'h1_over': 'lost', 'h1_under': 'won'}
+    rep = vb.build_report(60, now=T0 + timedelta(hours=3))
+    m = rep['markets']
+    assert m['h1_over']['roi'] == -100.0 and m['h1_under']['roi'] == 85.0
+    assert rep['n'] == 1 and rep['pending'] == 0
+    assert 'ТБ 1-й тайм' in vb.format_report(rep)
+
+
+def test_no_live_response():
+    assert vb.var_bets_job(request=lambda e, p=None: None, parse_live=lambda r: ({}, [])) == 0
+
+
+def test_settle_at_half_time_from_live():
+    api = Api()
+    api.live = [fx(1, 14, 0, 0, events=[])]
+    run(api)
+    api.live = [fx(1, 16, 0, 0, events=[var_ev(16)])]
+    run(api)
+    h = fx(1, 45, 1, 0, events=[var_ev(16)], short='HT')
+    h['score'] = {'halftime': {'home': 1, 'away': 0}}
+    api.live = [h]
+    run(api, T0 + timedelta(minutes=1))
+    b = vb._load()['bets'][0]
+    assert b['status'] == 'settled' and vb.bet_results(b) == {'h1_over': 'won', 'h1_under': 'lost'}
