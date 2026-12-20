@@ -454,7 +454,7 @@ function updateLiveLastUpdate() {
 function updateLiveNavBadge() {
     const badge = document.getElementById('liveNavBadge');
     if (!badge) return;
-    const liveCount = liveData.filter(m => m.is_live && liveIsRelevant(m)).length;
+    const liveCount = liveBadgeCount(liveData);
     if (liveCount > 0) {
         badge.textContent = liveCount;
         badge.style.display = 'flex';
@@ -473,6 +473,11 @@ function liveIsRelevant(m) {
     if (m.late85 && m.late85.value) return true;
     const lp = m.live_probable;
     return !!(lp && ((lp.outcomes || []).some(r => r.verdict === 'bet') || (lp.paper || []).length));
+}
+
+// Бейдж = сколько идущих матчей видно на вкладке Live в текущем режиме
+function liveBadgeCount(matches) {
+    return (matches || []).filter(m => m.is_live && (liveShowAll || liveIsRelevant(m))).length;
 }
 
 function liveVisible() {
@@ -662,7 +667,7 @@ setInterval(async () => {
             if (resp.ok) {
                 const data = await resp.json();
                 if (data.status === 'ok') {
-                    const liveCount = (data.matches || []).filter(m => m.is_live && liveIsRelevant(m)).length;
+                    const liveCount = liveBadgeCount(data.matches);
                     const badge = document.getElementById('liveNavBadge');
                     if (badge) {
                         if (liveCount > 0) {

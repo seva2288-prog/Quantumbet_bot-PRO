@@ -249,7 +249,7 @@ window.addEventListener('load', async () => {
         if (resp.ok) {
             const data = await resp.json();
             if (data.status === 'ok') {
-                const liveCount = (data.matches || []).filter(m => m.is_live).length;
+                const liveCount = liveBadgeCount(data.matches);
                 const badge = document.getElementById('liveNavBadge');
                 if (badge && liveCount > 0) {
                     badge.textContent = liveCount;
