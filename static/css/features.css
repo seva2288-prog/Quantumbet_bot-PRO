@@ -108,3 +108,44 @@
 .slide-in-left{animation:slideInL .32s cubic-bezier(.4,0,.2,1);}
 @keyframes slideInR{from{opacity:0;transform:translateX(36px);}to{opacity:1;transform:translateX(0);}}
 @keyframes slideInL{from{opacity:0;transform:translateX(-36px);}to{opacity:1;transform:translateX(0);}}
+
+/* ===== Эмблемы команд и лиг ===== */
+.bet-match .team-name{display:inline-flex;align-items:center;gap:5px;vertical-align:middle;}
+.bet-match .team-vs{font-size:11px;font-weight:600;color:var(--text-tertiary);margin:0 4px;vertical-align:middle;}
+.team-logo{width:18px;height:18px;object-fit:contain;flex:0 0 18px;display:inline-flex;}
+.logo-fallback{align-items:center;justify-content:center;border-radius:50%;font-size:10px;font-weight:800;
+  background:rgba(148,163,184,.18);color:var(--text-secondary);}
+.league-logo{width:13px;height:13px;object-fit:contain;vertical-align:-2px;}
+
+/* ===== Мини-график линии Pinnacle в карточке ===== */
+.card-spark{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:10px;color:var(--text-tertiary);flex-wrap:wrap;}
+.card-spark-svg{flex:0 0 auto;overflow:visible;}
+.card-spark-odds{font-variant-numeric:tabular-nums;}
+.card-spark-odds b{color:var(--text-primary);}
+.card-spark-ch{font-weight:800;font-variant-numeric:tabular-nums;}
+
+/* ===== Таймлайн матча в Live ===== */
+.live-timeline{display:flex;gap:6px;align-items:stretch;margin-top:8px;}
+.tl-lane-names{display:flex;flex-direction:column;justify-content:space-between;padding:1px 0 13px;}
+.tl-lane-names .team-logo{width:14px;height:14px;flex-basis:14px;font-size:8px;}
+.tl-track{position:relative;flex:1;height:46px;}
+.tl-bar{position:absolute;left:0;right:0;top:16px;height:4px;border-radius:999px;background:rgba(148,163,184,.2);}
+.tl-played{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--red-400),var(--red-500));transition:width .5s ease;}
+.tl-ht{position:absolute;top:-3px;width:1px;height:10px;background:var(--text-tertiary);opacity:.6;}
+.tl-now{position:absolute;top:-3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--red-400);
+  box-shadow:0 0 0 3px rgba(248,113,113,.25);animation:tlPulse 1.6s ease-in-out infinite;}
+@keyframes tlPulse{50%{box-shadow:0 0 0 6px rgba(248,113,113,0);}}
+.tl-mark{position:absolute;transform:translateX(-50%);line-height:1;font-size:11px;cursor:help;}
+.tl-mark.tl-top{top:0;}
+.tl-mark.tl-bottom{top:22px;}
+.tl-mark.tl-cancelled{opacity:.35;}
+.tl-mark.tl-var-mark{margin-left:12px;}
+.tl-mark.tl-cancelled .tl-goal{text-decoration:line-through;}
+.tl-red{display:inline-block;width:7px;height:10px;border-radius:1.5px;background:#ef4444;}
+.tl-var{display:inline-block;padding:1px 3px;border-radius:4px;font-size:8px;font-weight:800;letter-spacing:.3px;
+  background:#f59e0b;color:#111;}
+.tl-miss{font-size:10px;font-weight:800;color:var(--text-tertiary);}
+.tl-scale{position:absolute;left:0;right:0;top:37px;height:10px;font-size:8px;color:var(--text-tertiary);font-weight:600;}
+.tl-scale span{position:absolute;transform:translateX(-50%);}
+.tl-scale span:first-child{transform:none;left:0;}
+.tl-scale span:last-child{transform:none;}

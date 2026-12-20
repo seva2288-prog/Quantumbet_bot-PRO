@@ -162,8 +162,8 @@ function renderBetCard(m, isActive = false) {
             <div class="swipe-hint right">← ❌ LOSS</div>
             <div class="bet-header">
                 <div style="flex:1;min-width:0;">
-                    <div class="bet-match">${escapeHtml(m.home || '?')} vs ${escapeHtml(m.away || '?')}</div>
-                    <div class="bet-league">🏆 ${escapeHtml(league)}${countryHtml}</div>
+                    <div class="bet-match">${typeof matchTitleHtml === 'function' ? matchTitleHtml(m.home, m.away) : escapeHtml(m.home || '?') + ' vs ' + escapeHtml(m.away || '?')}</div>
+                    <div class="bet-league">${typeof leagueIconHtml === 'function' ? leagueIconHtml(m) : '🏆'} ${escapeHtml(league)}${countryHtml}</div>
                     <div class="bet-time">
                         <span>📅 ${escapeHtml(displayDate)}</span>
                         ${m.weather_reason && m.weather_reason !== '🌤️ Нет данных' ? `<span title="${escapeHtml(m.weather_reason)}" style="cursor:help;font-size:10px;">${m.weather_reason.split(',')[0] || ''}</span>` : ''}
@@ -198,6 +198,7 @@ function renderBetCard(m, isActive = false) {
                 ${scoreHtml}
             </div>
             ${lmMovementHtml}
+            ${typeof cardSparkHtml === 'function' ? cardSparkHtml(m) : ''}
             ${marketHtml}
             ${typeof cardsLineHtml === 'function' ? cardsLineHtml(m) : ''}
             ${dmHtml}
