@@ -187,6 +187,7 @@ def probable_for_fixture(fixture_id, fetch=None):
 def upcoming_fixtures(get_matches=None, now=None, league_ids=None):
     """Не начавшиеся матчи лиг бота на сегодня и завтра (МСК) для выбора в проверке кэфа."""
     from botcore.common import TIMEZONE_OFFSET
+    learn_logos = get_matches is None          # эмблемы запоминаем только с настоящих ответов API
     if get_matches is None:
         from botcore.football_api import football_api
         get_matches = football_api.get_matches
@@ -205,6 +206,9 @@ def upcoming_fixtures(get_matches=None, now=None, league_ids=None):
             except Exception as e:
                 logger.warning(f"upcoming {lid} {d}: {e}")
                 continue
+            if learn_logos:
+                from botcore import team_logos
+                team_logos.safe_remember(fixtures, league_ids)
             for f in fixtures:
                 fx = f.get('fixture') or {}
                 fid = fx.get('id')

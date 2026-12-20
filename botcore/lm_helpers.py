@@ -196,6 +196,8 @@ def _fetch_live_batch(today_str):
                 if fid:
                     out[fid] = f
             logger.info(f"📡 Live batch: {len(out)} матчей на {today_str}")
+            from botcore import team_logos
+            team_logos.safe_remember(batch['response'])
     except Exception as e:
         logger.error(f"Live batch error: {e}")
         return hit[1] if hit else {}

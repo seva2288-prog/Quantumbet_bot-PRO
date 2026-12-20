@@ -230,6 +230,26 @@ def history(fixture_id):
             'alerted': rec.get('alerted') or {}, 'threshold': drop_pct()}
 
 
+def sparks():
+    """Короткие ряды для мини-графиков в карточках: {fixture_id: {'П1': [кэфы], ..., 'first_at', 'last_at'}}.
+    Только матчи, где у исхода хотя бы две точки."""
+    out = {}
+    for fid, rec in _load().items():
+        pts = rec.get('points') or []
+        if len(pts) < 2:
+            continue
+        row = {}
+        for i, (label, _) in enumerate(SELECTIONS, start=1):
+            vals = [p[i] for p in pts if len(p) > i and p[i]]
+            if len(vals) >= 2:
+                row[label] = vals
+        if row:
+            row['first_at'] = _msk(pts[0][0])
+            row['last_at'] = _msk(pts[-1][0])
+            out[fid] = row
+    return out
+
+
 def recent_alerts(days=2, now=None):
     now_ts = now if now is not None else time.time()
     since = now_ts - days * 86400

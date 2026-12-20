@@ -20,6 +20,7 @@ async function loadDayMatches() {
         const r4 = await fetch(API_BASE + '/api/cards_paper?map=1&t=' + Date.now());
         if (r4.ok) { const j4 = await r4.json(); if (j4 && j4.map) cardsMap = j4.map; }
     } catch (e) {}
+    if (typeof loadDesignMaps === 'function') await loadDesignMaps();   // эмблемы и мини-графики линии
 }
 let cardsMap = {};              // fixture_id -> бумажная стратегия «Карточки» (линия, модель, судья, ставка)
 
@@ -420,6 +421,7 @@ async function loadLive(force = false) {
         }
 
         liveData = data.matches || [];
+        if (typeof loadDesignMaps === 'function') await loadDesignMaps();
         // ★ FIX #3: убран двойной рендер
         renderLive();
         updateLiveLastUpdate();
@@ -584,12 +586,13 @@ function renderLiveCard(m) {
                 <span class="live-score">${escapeHtml(m.score)}</span>
                 ${minuteStr}
             </div>
+            ${typeof liveTimelineHtml === 'function' ? liveTimelineHtml(m) : `
             <div style="margin-top: 8px; display: flex; align-items: center; gap: 8px;">
                 <div style="flex: 1; height: 4px; background: rgba(255,255,255,0.1); border-radius: 999px; overflow: hidden;">
                     <div style="height: 100%; width: ${matchProgress}%; background: linear-gradient(90deg, var(--red-400), var(--red-500)); border-radius: 999px; transition: width 0.5s ease;"></div>
                 </div>
                 <span style="font-size: 9px; color: var(--text-tertiary); font-weight: 600;">90'</span>
-            </div>
+            </div>`}
         `;
     } else if (isFinal && m.score) {
         scoreHtml = `
@@ -606,8 +609,8 @@ function renderLiveCard(m) {
         <div class="live-card ${cls}">
             <div class="bet-header">
                 <div style="flex:1;min-width:0;">
-                    <div class="bet-match">${escapeHtml(m.home)} vs ${escapeHtml(m.away)}</div>
-                    <div class="bet-league">🏆 ${escapeHtml(m.league)}${countryHtml}</div>
+                    <div class="bet-match">${typeof matchTitleHtml === 'function' ? matchTitleHtml(m.home, m.away) : escapeHtml(m.home) + ' vs ' + escapeHtml(m.away)}</div>
+                    <div class="bet-league">${typeof leagueIconHtml === 'function' ? leagueIconHtml(m) : '🏆'} ${escapeHtml(m.league)}${countryHtml}</div>
                     <div class="bet-time">
                         📅 ${escapeHtml(m.match_time)} ${timeInfo ? '• ' + timeInfo : ''}
                     </div>
@@ -741,13 +744,21 @@ function liveStatsHtml(st, home, away, fid) {
     </details>`;
 }
 
-function liveEventsHtml(evs, home, away) {
+const liveEventsOpen = new Set();    // раскрытый список событий не схлопывается при автообновлении
+function liveEventsHtml(evs, home, away, fid) {
     if (!evs || !evs.length) return '';
     const icon = { goal: '⚽', penalty: '⚽ (пен.)', own_goal: '⚽ (автогол)', missed_penalty: '❌ пенальти мимо', red: '🟥', var: '📺 VAR' };
-    return `<div style="margin-top:6px;font-size:11px;line-height:1.6;">` + evs.map(e =>
+    const key = String(Number(fid) || 0);
+    const rows = evs.map(e =>
         `<div><b style="display:inline-block;min-width:34px;">${escapeHtml(e.minute)}'</b> ${icon[e.kind] || ''} ${escapeHtml(e.player || '')}
             <span style="color:var(--text-tertiary);">${escapeHtml(e.side === 'home' ? home : away)}</span></div>`
-    ).join('') + `</div>`;
+    ).join('');
+    // события уже на таймлайне под счётом; здесь — список с именами по тапу
+    return `<details class="live-extra" style="margin-top:6px;" ${liveEventsOpen.has(key) ? 'open' : ''}
+        ontoggle="this.open ? liveEventsOpen.add('${key}') : liveEventsOpen.delete('${key}')">
+        <summary style="font-size:11px;font-weight:700;cursor:pointer;">⏱ События (${evs.length})</summary>
+        <div style="margin-top:4px;font-size:11px;line-height:1.6;">${rows}</div>
+    </details>`;
 }
 
 function renderLiveExtras(m) {
@@ -768,7 +779,7 @@ function renderLiveExtras(m) {
             ${l.value ? '🔥 <b>Сигнал 85\'</b>' : '⏱ 85\''}: фаворит (${l.fav === 'home' ? 'хозяева' : 'гости'}) — ${state}. ${price}${l.value ? ` ≥ ${Number(l.threshold).toFixed(2)}` : ''}</div>`;
     }
     h += liveProbableHtml(m.live_probable, m.fixture_id);
-    h += liveEventsHtml(m.events, m.home, m.away);
+    h += liveEventsHtml(m.events, m.home, m.away, m.fixture_id);
     h += liveStatsHtml(m.stats, m.home, m.away, m.fixture_id);
     return h;
 }
