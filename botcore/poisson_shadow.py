@@ -58,21 +58,36 @@ def _fit_model(rows, mrows, lam=_LAM):
     return res.x, idx, T, float(H)
 
 
+_DEFAULT_H = 1.3          # отношение голов дома/в гостях, если ht_matches.json ещё не собран
+_RETRY_AFTER_FAIL = 3600  # после неудачи не пробовать обучать на каждом матче
+
+
 def _get_model():
     now = time.time()
     if _MODEL['params'] is not None and now - _MODEL['ts'] < _REFIT_EVERY:
         return _MODEL
+    if _MODEL.get('failed_ts') and now - _MODEL['failed_ts'] < _RETRY_AFTER_FAIL:
+        return None
     try:
         with open(os.path.join(DATA_DIR, 'ht_team_matches.json'), encoding='utf-8') as fh:
             rows = json.load(fh).get('rows', [])
-        with open(os.path.join(DATA_DIR, 'ht_matches.json'), encoding='utf-8') as fh:
-            mrows = json.load(fh).get('rows', [])
+        # ht_matches.json собирается только ручным обновлением вкладки «Таймы» —
+        # без него берём типичное домашнее преимущество, а не падаем.
+        try:
+            with open(os.path.join(DATA_DIR, 'ht_matches.json'), encoding='utf-8') as fh:
+                mrows = json.load(fh).get('rows', [])
+        except (OSError, ValueError):
+            mrows = []
         if len(rows) < 200:
+            _MODEL['failed_ts'] = now
             return None
         params, idx, T, H = _fit_model(rows, mrows)
-        _MODEL.update({'ts': now, 'params': params, 'idx': idx, 'T': T, 'H': H})
+        if not mrows:
+            H = _DEFAULT_H
+        _MODEL.update({'ts': now, 'params': params, 'idx': idx, 'T': T, 'H': H, 'failed_ts': 0})
         return _MODEL
     except Exception as e:
+        _MODEL['failed_ts'] = now
         logger.error(f"poisson_shadow: не удалось обучить модель: {e}")
         return None
 
