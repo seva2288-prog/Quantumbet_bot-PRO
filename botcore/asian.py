@@ -204,24 +204,19 @@ def closing(odds_data, sel):
 
 def _already(fid, source):
     """У матча уже есть бумажная ставка этого рынка (повторный поиск не добавляет вторую линию)."""
-    from botcore import clv_tracker
-    try:
-        with clv_tracker._conn() as c:
-            return c.execute("SELECT 1 FROM clv_picks WHERE fixture_id=? AND source=? LIMIT 1",
-                             (int(fid), source)).fetchone() is not None
-    except Exception:
-        return False
+    from botcore import strategy_auto
+    return strategy_auto.recorded(fid, source)
 
 
 def record_picks(matches, get_odds=None, record=None, parse_time=None):
     """Пишет бумажные ставки на азиатские линии в CLV-трекер (лиги рыночных стратегий). -> число новых."""
     if not getattr(Config, 'ASIAN_PAPER_ENABLED', True):
         return 0
-    from botcore import clv_tracker
+    from botcore import strategy_auto
     if get_odds is None:
         from botcore.football_api import football_api
         get_odds = football_api.get_match_odds
-    record = record or clv_tracker.record_pick
+    record = record or strategy_auto.submit
     if parse_time is None:
         from botcore.common import parse_match_time_to_msk as parse_time
     leagues = set(getattr(Config, 'MARKET_LEAGUE_IDS', None) or [])
@@ -248,7 +243,7 @@ def record_picks(matches, get_odds=None, record=None, parse_time=None):
         checked += 1
         teams = match.get('teams') or {}
         pick = {'fixture_id': fid, 'home': (teams.get('home') or {}).get('name', ''),
-                'away': (teams.get('away') or {}).get('name', ''), 'league': lg.get('name', ''),
+                'away': (teams.get('away') or {}).get('name', ''), 'league': lg.get('name', ''), 'league_id': lid,
                 'match_time': parse_time(fx.get('date', ''))}
         for kind, r in best_picks(fo).items():
             if _already(fid, SOURCES[kind]):

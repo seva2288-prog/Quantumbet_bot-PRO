@@ -255,6 +255,14 @@ def schedule_clv_tracker():
         id='clv_weekly_report', replace_existing=True,
         misfire_grace_time=6 * 3600, coalesce=True
     )
+    # автопереключение стратегий: проверка каждый день, решение по понедельникам (внутри weekly_job)
+    from botcore import strategy_auto
+    scheduler.add_job(
+        func=safe_job(strategy_auto.weekly_job, "strategy_auto"),
+        trigger='cron', hour=10, minute=15, id='strategy_auto',
+        replace_existing=True, max_instances=1,
+        misfire_grace_time=6 * 3600, coalesce=True
+    )
     scheduler.start()
     logger.info("📊 CLV-учёт: закрытие каждые 10 мин, отчёт по понедельникам")
 

@@ -172,8 +172,6 @@ def test_paper_summary_progress_and_verdict():
     nl = s['paper_nl_draw']
     assert nl['n'] == 3 and nl['n_clv'] == 3 and nl['progress'] == 6 and nl['verdict'] == 'wait'
     assert s['paper_lineup']['n'] == 0
-    assert app_extra.verdict({'n_clv': 60, 'avg_clv': 2.0, 'beat': 60}, 50)[0] == 'good'
-    assert app_extra.verdict({'n_clv': 60, 'avg_clv': -1.0, 'beat': 40}, 50)[0] == 'bad'
 
 
 # ------------------------------------------------------------

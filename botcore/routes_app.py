@@ -8,7 +8,8 @@ from botcore.common import app, logger
 
 __all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
            'api_reviews', 'api_late85_signals', 'api_line_history', 'api_line_alerts', 'api_lineups',
-           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets']
+           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets',
+           'api_strategies']
 
 
 def _int_arg(name, default, lo, hi):
@@ -206,6 +207,27 @@ def api_live_probable_ht2():
     """Бумага «Камбэк фаворита»: хозяин-фаворит −2 в перерыве -> П1."""
     from botcore import live_probable
     return jsonify({'status': 'ok', **live_probable.ht2_report(_int_arg('days', 365, 1, 730))})
+
+
+@app.route('/api/strategies', methods=['GET', 'POST'])
+def api_strategies():
+    """Автопереключение стратегий. POST: {enabled: bool} | {key, mode: real|paper|off} | {key, auto: true}."""
+    from botcore import strategy_auto
+    try:
+        if request.method == 'POST':
+            d = request.get_json(silent=True) or {}
+            if isinstance(d.get('enabled'), bool):
+                strategy_auto.set_auto(d['enabled'])
+            elif d.get('auto') is True:
+                strategy_auto.release(d.get('key'))
+            else:
+                strategy_auto.set_mode(d.get('key'), d.get('mode'))
+        return jsonify({'status': 'ok', **strategy_auto.overview()})
+    except ValueError as e:
+        return jsonify({'status': 'error', 'error': str(e)}), 400
+    except Exception as e:
+        logger.exception(f"strategies: {e}")
+        return jsonify({'status': 'error', 'error': str(e)}), 500
 
 
 @app.route('/api/paper', methods=['GET'])

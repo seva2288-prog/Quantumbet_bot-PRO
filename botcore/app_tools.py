@@ -263,7 +263,7 @@ def _agg(rows):
 
 def clv_weekly(weeks=12, now=None):
     """{'weeks': [...понедельники], 'total': {...}, 'by_week': {wk: agg}, 'by_strategy': {name: {...,'weeks': {wk: avg_clv}}}}"""
-    from botcore import clv_tracker
+    from botcore import clv_tracker, strategy_auto
     now = now or datetime.utcnow()
     since = (now - timedelta(weeks=weeks)).strftime('%Y-%m-%d')
     try:
@@ -275,7 +275,7 @@ def clv_weekly(weeks=12, now=None):
         rows = []
     for r in rows:
         r['week'] = _week(r['created_at'])
-        r['strategy'] = SOURCE_NAMES.get(r['source'], r['source'] or '—')
+        r['strategy'] = SOURCE_NAMES.get(r['source']) or strategy_auto.source_name(r['source'])
     wk_list = sorted({r['week'] for r in rows if r['week']})
     real = [r for r in rows if not str(r['source'] or '').startswith('paper_')]   # бумага не в итогах
     by_week = {w: _agg([r for r in real if r['week'] == w]) for w in wk_list}

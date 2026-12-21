@@ -132,6 +132,17 @@ def _take_odds(bet, odds, score):
     return False
 
 
+def _push(bet):
+    """Сигнал админу по стороне тотала, которую автомат включил (botcore/strategy_auto.py)."""
+    from botcore import strategy_auto
+    for k, (lbl, _mk, _side) in MARKETS.items():
+        o = (bet.get('odds') or {}).get(k)
+        if o:
+            strategy_auto.push('var_' + k[len('h1_'):],
+                               f"{bet['home']} – {bet['away']} {':'.join(map(str, bet['score_at_odds']))} "
+                               f"({bet['minute']}')\n{lbl} {bet['line']} @ {o}")
+
+
 def _new_bet(f, ev, prev, score, el, now):
     teams = f.get('teams') or {}
     lg = f.get('league') or {}
@@ -177,6 +188,7 @@ def var_bets_job(request=None, parse_live=None, now=None):
     request = request or _api()
     if parse_live is None:
         from botcore.ht_stats import _parse_live_odds as parse_live
+    from botcore import strategy_auto
     now = now or datetime.utcnow()
     data = _load()
     live_state, bets = data['live'], data['bets']
@@ -250,11 +262,14 @@ def var_bets_job(request=None, parse_live=None, now=None):
                 continue          # ставим только на отмены в первом тайме
             if ev is None or any(b['fixture_id'] == fid for b in bets):
                 continue          # только с событием VAR и одна запись на матч
+            if all(strategy_auto.mode(k) == 'off' for k in ('var_over', 'var_under')):
+                continue
             bet = _new_bet(f, ev, p, score, el, now)
             if bet['id'] in by_id:
                 continue
             bet['odds_tries'] = 1
-            _take_odds(bet, fetch_odds(fid), score)
+            if _take_odds(bet, fetch_odds(fid), score):
+                _push(bet)
             bets.append(bet)
             by_id[bet['id']] = bet
             placed += 1
@@ -277,6 +292,7 @@ def var_bets_job(request=None, parse_live=None, now=None):
             if sum(sc) == sum(b['score']):        # после нового гола линия уже другая
                 if _take_odds(b, fetch_odds(b['fixture_id']), sc):
                     b['odds_minute'] = st.get('elapsed')
+                    _push(b)
             else:
                 b['odds_tries'] = ODDS_TRIES
 

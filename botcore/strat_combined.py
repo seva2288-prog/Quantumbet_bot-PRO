@@ -48,6 +48,7 @@ from botcore.strat_value import *  # noqa: F401,F403
 from botcore.lm_helpers import *  # noqa: F401,F403
 from botcore.strat_lm import *  # noqa: F401,F403
 from botcore.results import *  # noqa: F401,F403
+from botcore import strategy_auto
 
 __all__ = [
     'calc_match_score',
@@ -143,7 +144,8 @@ def find_top_matches_with_tm25(matches):
     # ★★★ КОНЕЦ ФИКСА ★★★
 
     try:
-        lm_matches = find_line_movement_matches(matches)
+        # стратегии, которые автомат перевёл на бумагу или выключил, матч не занимают
+        lm_matches = strategy_auto.split_picks(find_line_movement_matches(matches))
     except Exception as e:
         logger.error(f"❌ LINE MOVEMENT упал: {e}")
         lm_matches = []
@@ -155,15 +157,23 @@ def find_top_matches_with_tm25(matches):
     # 3. «Вероятные исходы»: самый вероятный исход матча (p ≥ 60%) с кэфом выше честного
     #    (botcore/probable.py) — по матчам, где других сигналов нет.
     try:
-        probable_picks = find_probable_picks(matches, exclude=list(lm_matches) + market_picks)
+        probable_picks = strategy_auto.split_picks(
+            find_probable_picks(matches, exclude=list(lm_matches) + market_picks))
     except Exception as e:
         logger.exception(f"❌ Вероятные исходы упали: {e}")
         probable_picks = []
 
     picks = list(lm_matches) + market_picks + probable_picks
 
-    # 4. Бумажные стратегии (botcore/paper.py): только запись в CLV-трекер,
-    #    без сигналов, автоставок и кэша.
+    # 4. Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала)
+    #    + сигнал в Telegram + автоставки + учёт CLV.
+    try:
+        picks = _persist_lm_picks(picks)
+    except Exception as e:
+        logger.error(f"❌ Сохранение сигналов: {e}")
+
+    # 5. Бумажные стратегии: запись в CLV-трекер; те, что автомат включил (botcore/strategy_auto.py),
+    #    дают сигнал. После п. 4, чтобы на матч с уже выбранной ставкой второй сигнал не шёл.
     try:
         from botcore import paper
         paper.record_paper_picks(matches)
@@ -174,13 +184,6 @@ def find_top_matches_with_tm25(matches):
         asian.record_picks(matches)
     except Exception as e:
         logger.exception(f"❌ Бумага «азиатские линии» упала: {e}")
-
-    # 5. Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала)
-    #    + сигнал в Telegram + автоставки + учёт CLV.
-    try:
-        picks = _persist_lm_picks(picks)
-    except Exception as e:
-        logger.error(f"❌ Сохранение сигналов: {e}")
 
     return picks
 
@@ -212,7 +215,8 @@ def find_market_picks(matches, exclude=()):
         try:
             res = fn(matches) or []
             logger.info(f"🎯 [{name}] кандидатов: {len(res)}")
-            found.extend(m for m in res if (m.get('best_bet') or {}).get('market_anchored'))
+            found.extend(strategy_auto.split_picks(
+                [m for m in res if (m.get('best_bet') or {}).get('market_anchored')]))
         except Exception as e:
             logger.exception(f"❌ Стратегия {name} упала: {e}")
 
@@ -392,7 +396,8 @@ def update_pending_bets():
             continue
             
         if is_final:
-            result = determine_bet_result(bet.get('bet', ''), hg, ag)
+            result, profit = settle_bet(bet.get('bet', ''), hg, ag, float(bet.get('odds') or 0),
+                                        float(bet.get('stake') or 0))
             if result != 'pending':
                 bet['result'] = result
                 bet['home_goals'] = hg
@@ -402,12 +407,7 @@ def update_pending_bets():
                     bet['halftime_home'] = ht.get('home')
                     bet['halftime_away'] = ht.get('away')
                     
-                if result == 'win':
-                    bet['profit'] = round(bet['stake'] * (bet['odds'] - 1), 2)
-                elif result == 'loss':
-                    bet['profit'] = -bet['stake']
-                else:
-                    bet['profit'] = 0
+                bet['profit'] = profit
                     
                 for k in ['live_score', 'live_status', 'live_minute', 'live_halftime']:
                     bet.pop(k, None)

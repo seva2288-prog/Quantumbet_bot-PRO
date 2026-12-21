@@ -110,6 +110,7 @@ def fav_state(pre, score):
 
 def late85_job(request=None, parse_live=None, pre_fetch=None, now=None):
     """Один проход. request/parse_live/pre_fetch подменяются в тестах. -> число новых снимков на 85'."""
+    from botcore import strategy_auto
     request = request or _api()
     if parse_live is None:
         from botcore.ht_stats import _parse_live_odds as parse_live
@@ -158,7 +159,8 @@ def late85_job(request=None, parse_live=None, pre_fetch=None, now=None):
             rec['signal'] = bool(side) and state != 'leads'
             rec['at85_at'] = now.isoformat(timespec='minutes')
             changed, snaps = True, snaps + 1
-            if rec['signal'] and getattr(Config, 'LATE85_ALERTS_ENABLED', True):
+            if rec['signal'] and getattr(Config, 'LATE85_ALERTS_ENABLED', True) \
+                    and strategy_auto.mode('late85') == 'real':
                 try:
                     from botcore import app_tools
                     app_tools.notify_admin_plain(app_tools.late85_signal_text(rec))

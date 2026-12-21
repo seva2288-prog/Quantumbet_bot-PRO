@@ -389,13 +389,58 @@ async function loadPaperPage() {
             ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние ставки · CLV · итог</div>${recent}</div>` : ''}
         </div>`;
     }).join('') + `<div style="font-size:10px;color:var(--text-tertiary);padding:0 4px 8px;">
-        Решение по CLV, а не по прибыли: средний CLV от +1% и больше половины ставок лучше закрытия — кандидат в реальные ставки; CLV ниже 0 — отключаем.</div>`;
+        Решение по CLV, а не по прибыли: правила в блоке «Автопереключение».</div>`;
+    loadStrategyAuto();
     loadPaperCards();
     loadPaperLineups();
     loadPaperLive();
     loadPaperHt2();
     loadPaperVar();
 }
+
+// ------------------------------------------------------------
+// Автопереключение: режим каждой стратегии, ручной откат
+// ------------------------------------------------------------
+const SA_MODES = { real: '🟢 Ставим', paper: '📝 Бумага', off: '⛔ Выкл' };
+let saAuto = true;
+
+async function loadStrategyAuto() {
+    renderStrategyAuto(await apiJson('/api/strategies?t=' + Date.now()));
+}
+
+function renderStrategyAuto(d) {
+    const box = document.getElementById('strategyAuto');
+    if (!box) return;
+    if (d.status !== 'ok') { box.innerHTML = `<div style="font-size:11px;">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    saAuto = d.auto;
+    const tg = document.getElementById('saToggle');
+    tg.textContent = d.auto ? 'Автомат включён' : 'Автомат выключен';
+    tg.classList.toggle('on', d.auto);
+    const vcol = { good: 'var(--emerald-400)', bad: 'var(--red-400)' };
+    const order = { real: 0, paper: 1, off: 2 };
+    const items = (d.strategies || []).slice().sort((a, b) => order[a.mode] - order[b.mode]).map(s => `<div class="l85-item">
+        <div style="font-weight:700;">${escapeHtml(s.name)}${s.manual ? ' <span style="font-size:10px;color:var(--text-tertiary);font-weight:400;">🔒 закреплено вручную</span>' : ''}</div>
+        <div style="font-size:11px;margin-top:3px;color:${vcol[s.verdict] || 'var(--text-secondary)'};">${escapeHtml(s.verdict_text)}</div>
+        <div class="tools-chips" style="margin-top:6px;">
+            ${Object.entries(SA_MODES).map(([m, t]) => `<button class="tools-chip ${s.mode === m ? 'on' : ''}" onclick="saSetMode('${s.key}', '${m}')">${t}</button>`).join('')}
+            ${s.manual ? `<button class="tools-chip" onclick="saPost({ key: '${s.key}', auto: true })">Вернуть автомат</button>` : ''}
+        </div></div>`).join('');
+    const log = (d.log || []).slice(0, 10).map(l => `<div class="bm-row"><span>${escapeHtml(l.at.slice(8, 10) + '.' + l.at.slice(5, 7))} ${escapeHtml(l.name)}</span>
+        <span>${SA_MODES[l.from]} → ${SA_MODES[l.to]}${l.by === 'manual' ? ' · вручную' : ''}</span></div>`).join('');
+    const r = d.rules;
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">По понедельникам в 10:15. Включаем: набрана выборка, CLV от +${r.min_clv}% (в лайве ROI от +${r.min_roi}%) и t от ${r.t_up}. Отключаем: среднее ниже нуля и t до ${r.t_down}. После переключения счёт начинается заново.</div>
+        ${items}
+        ${log ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние переключения</div>${log}</div>` : ''}`;
+}
+
+async function saPost(body) {
+    const d = await apiJson('/api/strategies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (d.status !== 'ok') { showNotification('⚠️ ' + (d.error || 'Не сохранилось'), 'error'); return; }
+    renderStrategyAuto(d);
+}
+
+function saSetMode(key, mode) { return saPost({ key, mode }); }
+function saSetAuto() { return saPost({ enabled: !saAuto }); }
 
 async function loadPaperVar() {
     const box = document.getElementById('paperVar');

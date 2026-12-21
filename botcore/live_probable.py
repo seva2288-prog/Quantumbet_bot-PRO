@@ -283,7 +283,7 @@ def pre_from_odds(fid, request):
 # ------------------------------------------------------------
 _path = None
 _lock = Lock()
-KEEP_DAYS = 45
+KEEP_DAYS = 400            # журнал ставок: редкому «Камбэку» (~1 в неделю) нужно 50 матчей для решения
 _FINISHED = ('FT', 'AET', 'PEN')
 _DEAD = ('PST', 'CANC', 'ABD', 'AWD', 'WO')
 FRESH_S = 8 * 60          # оценка на карточке считается свежей столько секунд
@@ -354,6 +354,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
         from botcore.ht_stats import _parse_live_odds as parse_live
     pre_fetch = pre_fetch or (lambda fid: pre_from_line_watch(fid) or pre_from_odds(fid, request))
     now_ts = now_ts if now_ts is not None else time.time()
+    from botcore import strategy_auto
     from botcore.late85 import league_ids
     data = _load()
     new_picks = 0
@@ -404,13 +405,17 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
         except Exception as e:
             logger.warning(f"ht2 {fid}: {e}")
         b = res['best']
-        if b and b['label'] not in rec['picks'] and getattr(Config, 'LIVE_PROBABLE_PAPER_ENABLED', True):
+        if b and b['label'] not in rec['picks'] and getattr(Config, 'LIVE_PROBABLE_PAPER_ENABLED', True) \
+                and strategy_auto.mode('live_probable') != 'off':
             rec['picks'][b['label']] = {'ts': int(now_ts), 'minute': st.get('elapsed'), 'period': st.get('short'),
                                         'score': [hg, ag], 'odds': b['odds'], 'prob': b['prob'], 'edge': b['edge'],
                                         'result': None}
             new_picks += 1
             logger.info(f"🎲 Лайв-исход (бумага): {rec['home']}–{rec['away']} {hg}:{ag} {st.get('elapsed')}' "
                         f"{b['label']} @ {b['odds']} p={b['prob']}% перевес {b['edge']}%")
+            strategy_auto.push('live_probable', f"{rec['home']} – {rec['away']} {hg}:{ag} ({st.get('elapsed')}')\n"
+                                                f"{b['label']} @ {b['odds']}, вероятность {b['prob']}%, "
+                                                f"перевес +{b['edge']}%")
 
     # итог: матчи, которые закончились или пропали из live
     live_ids = {str((f.get('fixture') or {}).get('id')) for f in fixtures}
@@ -437,6 +442,9 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
     for fid in [k for k, r in data.items() if (r.get('ts') or 0) < cutoff
                 or (not r.get('picks') and not r.get('ht2') and (r.get('ts') or 0) < now_ts - 86400)]:
         del data[fid]
+    for r in data.values():                  # снимок лайва старых матчей не нужен, остаётся только ставка
+        if (r.get('ts') or 0) < now_ts - 2 * 86400:
+            r.pop('last', None)
     _save(data)
     return new_picks
 
@@ -521,7 +529,9 @@ def _p_home(pre):
 
 def ht2_check(rec, period, elapsed, hg, ag, red_h, red_a, odds, now_ts):
     """Записать сигнал, если хозяин-фаворит в перерыве проигрывает ровно 2 мяча. -> True, если записан."""
-    if not getattr(Config, 'HT2_PAPER_ENABLED', True) or rec.get('ht2') or not rec.get('pre'):
+    from botcore import strategy_auto
+    if not getattr(Config, 'HT2_PAPER_ENABLED', True) or rec.get('ht2') or not rec.get('pre') \
+            or strategy_auto.mode('ht2') == 'off':
         return False
     if not (period == 'HT' or (period == '2H' and int(elapsed or 0) <= 47)):
         return False
@@ -538,6 +548,8 @@ def ht2_check(rec, period, elapsed, hg, ag, red_h, red_a, odds, now_ts):
                   'odds': float(price) if price else None, 'result': None}
     logger.info(f"📝 Камбэк фаворита (бумага): {rec.get('home')}–{rec.get('away')} {hg}:{ag} перерыв, "
                 f"до матча П1 {p_home * 100:.0f}%, модель {model * 100:.1f}%, лайв-кэф {price or '—'}")
+    if price:
+        strategy_auto.push('ht2', f"{rec.get('home')} – {rec.get('away')} {hg}:{ag}, перерыв\nП1 @ {price}")
     return True
 
 

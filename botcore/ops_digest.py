@@ -237,6 +237,11 @@ def build_digest(days=7, now=None):
     except Exception as e:
         out['clv_error'] = f"{type(e).__name__}: {e}"
     try:
+        from botcore import strategy_auto
+        out['strategies'] = strategy_auto.overview()
+    except Exception as e:
+        out['strategies_error'] = f"{type(e).__name__}: {e}"
+    try:
         out['logs'] = summarize_logs(_read_entries(now - timedelta(days=days)))
     except Exception as e:
         out['logs_error'] = f"{type(e).__name__}: {e}"
