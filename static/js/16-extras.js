@@ -372,7 +372,7 @@ async function loadPaperPage() {
         const recent = (s.recent || []).map(r => `<div class="bm-row">
             <span>${escapeHtml(String(r.kickoff_utc || r.created_at || '').slice(8, 10) + '.' + String(r.kickoff_utc || r.created_at || '').slice(5, 7))}
                 ${escapeHtml(r.home || '')} – ${escapeHtml(r.away || '')} · ${escapeHtml(r.selection)} @ ${fmtOdds(r.odds_taken)}</span>
-            <span style="white-space:nowrap;"><b style="color:${signColor(r.clv)};">${fmtSigned(r.clv)}</b> ${r.result === 'win' ? '✅' : r.result === 'loss' ? '❌' : '⏳'}</span></div>`).join('');
+            <span style="white-space:nowrap;"><b style="color:${signColor(r.clv)};">${fmtSigned(r.clv)}</b> ${r.result === 'win' ? '✅' : r.result === 'loss' ? '❌' : r.result === 'push' ? '↩️' : '⏳'}</span></div>`).join('');
         return `<div class="card">
             <div class="card-header" style="margin-bottom:6px;"><h2 style="font-size:14px;">📝 ${escapeHtml(s.name)}</h2>
                 <span style="font-size:11px;font-weight:700;color:${vcol[s.verdict]};">${escapeHtml(s.verdict_text)}</span></div>

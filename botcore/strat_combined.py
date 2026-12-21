@@ -169,6 +169,11 @@ def find_top_matches_with_tm25(matches):
         paper.record_paper_picks(matches)
     except Exception as e:
         logger.exception(f"❌ Бумажные стратегии упали: {e}")
+    try:
+        from botcore import asian
+        asian.record_picks(matches)
+    except Exception as e:
+        logger.exception(f"❌ Бумага «азиатские линии» упала: {e}")
 
     # 5. Сохраняем сигналы: кэш (Матчи/Live) + история (счёт после финала)
     #    + сигнал в Telegram + автоставки + учёт CLV.

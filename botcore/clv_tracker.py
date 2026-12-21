@@ -126,6 +126,9 @@ def normalize_selection(bet_type='', label=''):
               'btts': 'ОБЗ', 'обз': 'ОБЗ', 'btts_no': 'ОБЗ нет', 'обз нет': 'ОБЗ нет',
               '12': '12', 'over15': 'ТБ 1.5', 'тб 1.5': 'ТБ 1.5', 'under15': 'ТМ 1.5', 'тм 1.5': 'ТМ 1.5',
               'over35': 'ТБ 3.5', 'тб 3.5': 'ТБ 3.5', 'under35': 'ТМ 3.5', 'тм 3.5': 'ТМ 3.5'}
+    if t == 'asian':                       # азиатские линии (botcore/asian.py): подпись и есть ключ
+        from botcore import asian
+        return str(label).strip() if asian.parse(label) else None
     if t in direct:
         return direct[t]
     head = lb.split(' (')[0].split(' 📉')[0].split(' 📈')[0].strip()
@@ -233,7 +236,8 @@ def closing_from_odds(odds_data, selection):
     """-> (p_fair, source, sharp_price) или None."""
     spec = market.ALL_SELECTIONS.get(selection)
     if not spec:
-        return None
+        from botcore import asian
+        return asian.closing(odds_data, selection)
     mkt, parts, price_key = spec
     fair = market.fair_probabilities(
         odds_data, markets={**market.MARKETS, **market.EXTRA_MARKETS}).get(mkt)
@@ -319,9 +323,14 @@ def settle_results(now=None, get_result=None):
             if g.get('home') is None or g.get('away') is None:
                 continue
             result = outcome(r['selection'], int(g['home']), int(g['away']))
-            if result is None:
-                continue
-            profit = r['odds_taken'] - 1 if result == 'win' else -1.0
+            if result is not None:
+                profit = r['odds_taken'] - 1 if result == 'win' else -1.0
+            else:   # азиатские линии: возврат и половинные исходы
+                from botcore import asian
+                res_a = asian.outcome(r['selection'], int(g['home']), int(g['away']), r['odds_taken'])
+                if res_a is None:
+                    continue
+                result, profit = res_a
         else:
             continue
         with _lock, _conn() as c:
@@ -336,7 +345,7 @@ def settle_results(now=None, get_result=None):
 # ------------------------------------------------------------
 def _summary(rows):
     clvs = [r['clv'] for r in rows if r['clv'] is not None and r['close_final']]
-    settled = [r for r in rows if r['result'] in ('win', 'loss')]
+    settled = [r for r in rows if r['result'] in ('win', 'loss', 'push')]
     profit = sum(r['profit'] for r in settled)
     s = {
         'n': len(rows), 'n_clv': len(clvs),
@@ -428,7 +437,8 @@ def build_report(days=7, now=None):
     if paper_all:
         from botcore.paper import NAMES as _pn
         from botcore.lineups import NAMES as _ln
-        NAMES = {**_pn, **_ln}
+        from botcore.asian import NAMES as _an
+        NAMES = {**_pn, **_ln, **_an}
         groups = {}
         for r in paper_all:
             groups.setdefault(r['source'], []).append(r)

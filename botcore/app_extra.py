@@ -95,6 +95,15 @@ PAPER = {
     'paper_late_value': {'name': 'Поздний скан (за 3 ч)', 'target': 50,
                          'rule': 'За 3 часа до начала: кэф конторы выше честной цены Pinnacle на 2–15%. Ставка: этот исход.',
                          'backtest': 'Бэктест: ближе к закрытию перевес мягких контор больше; средние лиги +5–7%, низшие +3.5–4.7% ROI.'},
+    'paper_asian_ah': {'name': 'Азиатская фора', 'target': 50,
+                       'rule': 'Лиги рыночных стратегий, любая линия форы (±0.25, ±0.75, ±1 …): кэф конторы выше '
+                               'честной цены Pinnacle на той же линии на 2–15%. Одна ставка на матч.',
+                       'backtest': 'Бэктест 19/20–25/26: Bet365 ROI +11.6% / +6.9%, CLV +5.0% / +2.0%; '
+                                   'инверсия в минусе.'},
+    'paper_asian_tot': {'name': 'Азиатские тоталы', 'target': 50,
+                        'rule': 'То же правило на тоталах 2, 2.25, 2.75, 3 … (кроме 2.5 — его берут '
+                                'рыночные стратегии). Одна ставка на матч.',
+                        'backtest': 'Истории нет: проверяем только вживую.'},
     'paper_dc_pair': {'name': 'Пары двойного шанса', 'target': 50,
                       'rule': 'Оба исхода пары (П2+Х2 или П1+1Х) сдвинулись в одну сторону на 1%+. Ставка: обе ноги.',
                       'backtest': 'Вживую до 20.12: 110 ставок, CLV −5.7%, ROI −14%. Переведена в бумагу.'},
@@ -129,7 +138,7 @@ def paper_summary(limit=30):
     for src, meta in PAPER.items():
         sub = [r for r in rows if r['source'] == src]
         s = _agg(sub)
-        settled = [r for r in sub if r['result'] in ('win', 'loss')]
+        settled = [r for r in sub if r['result'] in ('win', 'loss', 'push')]
         s['profit'] = round(sum(r['profit'] or 0 for r in settled), 2)
         s['wins'] = sum(1 for r in settled if r['result'] == 'win')
         code, text = verdict(s, meta['target'])

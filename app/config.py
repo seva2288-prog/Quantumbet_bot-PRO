@@ -119,6 +119,11 @@ class Config:
     # Бумажные стратегии (botcore/paper.py): ничьи Эредивизи и гранды Португалии дома
     # только пишутся в CLV-трекер (без сигналов и автоставок), отдельной строкой в отчёте.
     PAPER_STRATEGIES_ENABLED = os.getenv("PAPER_STRATEGIES_ENABLED", "true").lower() in ("1", "true", "yes")
+    # Бумага «азиатские линии» (botcore/asian.py): правило рыночных стратегий на всех линиях форы
+    # и на азиатских тоталах; источники paper_asian_ah / paper_asian_tot, CLV к закрытию Pinnacle.
+    ASIAN_PAPER_ENABLED = os.getenv("ASIAN_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
+    ASIAN_MIN_EDGE = float(os.getenv("ASIAN_MIN_EDGE", "2"))     # %
+    ASIAN_LINE_RANGE = float(os.getenv("ASIAN_LINE_RANGE", "0.25"))  # основная линия Pinnacle ± столько
     # Бумажная стратегия «Составы» (botcore/lineups.py): за ~час до матча сравнивает старт с основой
     # команды; при разнице ротации >= LINEUP_DELTA_MIN пишет ставку и её инверсию в CLV-трекер.
     LINEUP_PAPER_ENABLED = os.getenv("LINEUP_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
