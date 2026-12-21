@@ -94,6 +94,23 @@ _AH_KEYS = {('home', -0.5): 'ah_h_m05', ('home', 0.5): 'ah_h_p05',
             ('away', -0.5): 'ah_a_m05', ('away', 0.5): 'ah_a_p05'}
 
 
+def _line_key(x):
+    """Линия -> строковый ключ: -0.25 -> '-0.25', 2.0 -> '2', -0.0 -> '0' (ключи JSON-кэша — строки)."""
+    k = f"{float(x):g}"
+    return '0' if k == '-0' else k
+
+
+def _split_line_value(value):
+    """'Home -0.25' -> ('home', -0.25); 'Over 2.75' -> ('over', 2.75); иначе None."""
+    parts = str(value or '').strip().lower().split()
+    if len(parts) != 2:
+        return None
+    try:
+        return parts[0], float(parts[1])
+    except ValueError:
+        return None
+
+
 def _parse_ah_value(value):
     """'Home -0.5' -> 'ah_h_m05'; другие линии и форматы -> None."""
     parts = str(value or '').strip().lower().split()
@@ -622,6 +639,8 @@ class FootballAPI:
                        'over25': 0, 'under25': 0, 'btts_yes': 0, 'btts_no': 0,
                        'over15': 0, 'under15': 0, 'over35': 0, 'under35': 0}
 
+            bm_asian = {'ah': {}, 'ou': {}}   # все линии форы и тотала: {линия: {'H'/'A' | 'O'/'U': кэф}}
+
             bets_list = bm.get('bets', [])
             for bet in bets_list:
                 bn = bet.get('name', '').lower()
@@ -639,6 +658,12 @@ class FootballAPI:
                         odd = _to_float(v.get('odd', 0))
                         if key and odd > 1.0:
                             bm_data[key] = max(bm_data.get(key, 0), odd)
+                        # все линии форы — для бумаги «азиатские линии» (botcore/asian.py).
+                        # 'Home x' и 'Away x' — одна пара: хозяева с форой x, гости с форой −x.
+                        sv = _split_line_value(v.get('value'))
+                        if sv and sv[0] in ('home', 'away') and odd > 1.0:
+                            pair = bm_asian['ah'].setdefault(_line_key(sv[1]), {})
+                            pair['H' if sv[0] == 'home' else 'A'] = odd
                     continue
                 if bid not in (None, ''):
                     try:
@@ -693,6 +718,10 @@ class FootballAPI:
                         side = 'under' if ('under' in vn or 'меньше' in vn) else (
                             'over' if ('over' in vn or 'больше' in vn) else None)
                         line = vn.split()[-1] if vn.split() else None
+                        sv = _split_line_value(vn)
+                        if side and sv and odd > 1.0:
+                            pair = bm_asian['ou'].setdefault(_line_key(sv[1]), {})
+                            pair['O' if side == 'over' else 'U'] = odd
                         if side and line in ('1.5', '3.5'):
                             k = side + line.replace('.', '')
                             bm_data[k] = max(bm_data[k], odd)
@@ -720,6 +749,8 @@ class FootballAPI:
             # контора только с азиатской форой в all_bookmakers не попадает: стратегии считают число контор
             if any(v > 0 for k, v in bm_data.items() if not k.startswith('ah_')):
                 result['all_bookmakers'][bm_name] = bm_data
+            if bm_asian['ah'] or bm_asian['ou']:
+                result.setdefault('asian', {})[bm_name] = bm_asian
 
         if result['x2_odds'] == 0 and result['draw_odds'] > 0 and result['away_odds'] > 0:
             result['x2_odds'] = round(1 / (1/result['draw_odds'] + 1/result['away_odds']), 2)
