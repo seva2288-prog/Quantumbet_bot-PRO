@@ -218,6 +218,14 @@ _SIGNAL_TITLES = {
 }
 
 
+def _signal_title(md):
+    title = _SIGNAL_TITLES.get(md.get('source'))
+    if not title and md.get('auto_promoted'):
+        from botcore import strategy_auto
+        title = f"🤖 <b>СИГНАЛ {strategy_auto.source_name(md.get('source'))}</b> (включена автоматом)"
+    return title or '🎯 <b>СИГНАЛ</b>'
+
+
 def _persist_lm_picks(picks):
     """Сигналы (Line Movement и рыночные стратегии) -> кэш (вкладки Матчи/Live)
     + история (pending; счёт и результат проставит update_pending_bets после финала)
@@ -237,22 +245,67 @@ def _persist_lm_picks(picks):
 
     with cache_lock:
         cache = storage.load_cache()
-        cache['top_matches'] = picks
-        cache['all_analyzed'] = picks
+        # сигналы включённых автоматом стратегий приходят отдельно (publish_signal) — новый поиск их не стирает
+        fids = {p.get('fixture_id') for p in picks}
+        keep = [m for m in cache.get('top_matches') or []
+                if m.get('auto_promoted') and m.get('fixture_id') not in fids and _is_recent(m)]
+        cache['top_matches'] = picks + keep
+        cache['all_analyzed'] = picks + keep
         storage.save_cache(cache)
 
+    _save_signals(picks)
+    try:
+        placed = autobet_manager.place_bets_from_cache()
+        if placed:
+            logger.info(f"💸 Автоставок размещено: {placed}")
+    except Exception as e:
+        logger.error(f"Ошибка автоставок: {e}")
+    return picks
+
+
+def _is_recent(md, hours=4):
+    """Матч ещё не начался или начался не раньше hours часов назад."""
+    from botcore.clv_tracker import kickoff_from_msk
+    kick = kickoff_from_msk(md.get('match_time'))
+    return bool(kick) and kick > datetime.now(timezone.utc) - timedelta(hours=hours)
+
+
+def _signal_known(history, md, today_str):
+    """По матчу уже есть сигнал: тот же fixture_id или те же команды сегодня."""
+    fid = md.get('fixture_id')
+    return any((fid and h.get('fixture_id') == fid)
+               or (h.get('home') == md.get('home') and h.get('away') == md.get('away')
+                   and str(h.get('date', '')).split(' ')[0] == today_str) for h in history)
+
+
+def has_signal(md):
+    now_msk = datetime.now() + timedelta(hours=TIMEZONE_OFFSET)
+    return _signal_known(storage.load_history(), md, now_msk.strftime('%Y-%m-%d'))
+
+
+def publish_signal(md):
+    """Один сигнал вне общего поиска (стратегия, включённая автоматом): кэш, история, Telegram, автоставка."""
+    with cache_lock:
+        cache = storage.load_cache()
+        for k in ('top_matches', 'all_analyzed'):
+            cache[k] = [m for m in cache.get(k) or [] if m.get('fixture_id') != md.get('fixture_id')] + [md]
+        storage.save_cache(cache)
+    _save_signals([md])
+    autobet_manager.place_bet(md)
+
+
+def _save_signals(picks):
+    """Новые сигналы -> история (pending) + Telegram."""
     now_msk = datetime.now() + timedelta(hours=TIMEZONE_OFFSET)
     history = storage.load_history()
-    existing_fids = {h.get('fixture_id') for h in history if h.get('fixture_id')}
-    existing_keys = {(h.get('home'), h.get('away'), str(h.get('date', '')).split(' ')[0])
-                     for h in history}
     today_str = now_msk.strftime('%Y-%m-%d')
     added = 0
     new_picks = []
+    before = list(history)
     for md in picks:
         bb = md.get('best_bet', {}) or {}
         fid = md.get('fixture_id')
-        if (fid and fid in existing_fids) or (md.get('home'), md.get('away'), today_str) in existing_keys:
+        if _signal_known(before, md, today_str):
             continue
         history.append({
             'home': md.get('home'), 'away': md.get('away'),
@@ -296,7 +349,7 @@ def _persist_lm_picks(picks):
         for md in new_picks:
             try:
                 bb = md.get('best_bet', {}) or {}
-                txt = (f"{_SIGNAL_TITLES.get(md.get('source'), '🎯 <b>СИГНАЛ</b>')}\n\n"
+                txt = (f"{_signal_title(md)}\n\n"
                        f"🏟️ {_html.escape(str(md.get('home', '')))} vs {_html.escape(str(md.get('away', '')))}\n"
                        f"🏆 {_html.escape(str(md.get('league', '')))}\n"
                        f"🎯 {_html.escape(str(bb.get('label', '—')))} @ {bb.get('odds', '—')}\n"
@@ -309,13 +362,6 @@ def _persist_lm_picks(picks):
                 send_telegram(txt)
             except Exception as e:
                 logger.error(f"LM telegram signal: {e}")
-    try:
-        placed = autobet_manager.place_bets_from_cache()
-        if placed:
-            logger.info(f"💸 Автоставок размещено: {placed}")
-    except Exception as e:
-        logger.error(f"Ошибка автоставок: {e}")
-    return picks
 
 
 def _lm_league_ids():

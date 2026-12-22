@@ -259,6 +259,7 @@ def _kick(fx):
 # ------------------------------------------------------------
 def find_job(request=None, now=None):
     """Ищет ставки на матчи через 1–30 ч, где уже есть судья и линия Pinnacle. -> новых ставок."""
+    from botcore import strategy_auto
     if not getattr(Config, 'CARDS_PAPER_ENABLED', True):
         return 0
     request = request or _api()
@@ -309,16 +310,24 @@ def find_job(request=None, now=None):
                 inv_price, inv_book = best_side(lines, line, inv)
                 base = {k: entry[k] for k in ('fid', 'at', 'kickoff', 'league', 'home', 'away', 'referee',
                                               'line', 'mu', 'pin_mu')}
-                st['picks'].append({**base, 'source': 'paper_cards', 'side': side, 'odds': price,
-                                    'bookmaker': book, 'p_model': round(p, 4), 'edge': round(edge * 100, 1)})
-                added += 1
-                if inv_price > 1.0:
+                if strategy_auto.mode('cards') != 'off':
+                    st['picks'].append({**base, 'source': 'paper_cards', 'side': side, 'odds': price,
+                                        'bookmaker': book, 'p_model': round(p, 4), 'edge': round(edge * 100, 1)})
+                    added += 1
+                    strategy_auto.push('cards', _push_text(entry, side, price, book))
+                if inv_price > 1.0 and strategy_auto.mode('cards_inv') != 'off':
                     st['picks'].append({**base, 'source': 'paper_cards_inv', 'side': inv, 'odds': inv_price,
                                         'bookmaker': inv_book, 'p_model': round(1 - p, 4)})
+                    strategy_auto.push('cards_inv', _push_text(entry, inv, inv_price, inv_book))
         _save(st)
     if added:
         logger.info(f"🟨 Карточки: новых бумажных ставок {added}")
     return added
+
+
+def _push_text(entry, side, price, book):
+    return (f"{entry['home']} – {entry['away']} ({entry['league']})\n"
+            f"Жёлтые: {'ТБ' if side == 'over' else 'ТМ'} {entry['line']} @ {price} ({book or '—'})")
 
 
 def close_job(request=None, now=None):

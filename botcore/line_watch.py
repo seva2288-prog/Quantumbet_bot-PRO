@@ -172,10 +172,10 @@ def late_pick(odds_data, rec, kick_ts, now_ts, record=None):
     if not row or not market._is_sharp(row.get('prob_source')) or market._is_sharp(row.get('bookmaker')):
         return None
     if record is None:
-        from botcore import clv_tracker
-        record = clv_tracker.record_pick
+        from botcore import strategy_auto
+        record = strategy_auto.submit
     match = {'fixture_id': rec.get('fid'), 'home': rec.get('home'), 'away': rec.get('away'),
-             'league': rec.get('league'),
+             'league': rec.get('league'), 'league_id': rec.get('league_id'),
              'match_time': (datetime(1970, 1, 1) + timedelta(seconds=kick_ts + 3 * 3600)).strftime('%d.%m.%Y %H:%M')}
     if record(match, source=LATE_SOURCE, best_bet=row):
         rec['late'] = {'at': int(now_ts), 'label': row['label'], 'odds': row['odds'],
@@ -221,7 +221,7 @@ def line_watch_job(fixtures=None, fetch_league=None, notify=None, now=None):
                 key = str(f['fixture_id'])
                 rec = state.setdefault(key, {})
                 rec.update({'home': f.get('home'), 'away': f.get('away'), 'league': f.get('league'),
-                            'ts': f.get('ts'), 'book': sp[0], 'fid': f['fixture_id']})
+                            'league_id': lid, 'ts': f.get('ts'), 'book': sp[0], 'fid': f['fixture_id']})
                 if add_point(rec, sp[1], now_ts):
                     added += 1
                 try:

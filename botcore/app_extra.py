@@ -108,42 +108,35 @@ PAPER = {
                       'rule': 'Оба исхода пары (П2+Х2 или П1+1Х) сдвинулись в одну сторону на 1%+. Ставка: обе ноги.',
                       'backtest': 'Вживую до 20.12: 110 ставок, CLV −5.7%, ROI −14%. Переведена в бумагу.'},
 }
-CLV_GOOD = 1.0     # средний CLV, % — кандидат в реальные ставки
-
-
-def verdict(stats, target):
-    n = stats['n_clv']
-    if n < target:
-        return 'wait', f'Ждём: {n} из {target} ставок с CLV'
-    if stats['avg_clv'] is not None and stats['avg_clv'] >= CLV_GOOD and (stats['beat'] or 0) > 50:
-        return 'good', f"Кандидат в реальные ставки: CLV {stats['avg_clv']:+.2f}%"
-    if stats['avg_clv'] is not None and stats['avg_clv'] < 0:
-        return 'bad', f"Отключить: CLV {stats['avg_clv']:+.2f}%, рынок не отстаёт"
-    return 'neutral', 'Перевес не доказан: продлить ещё на столько же ставок'
-
-
 def paper_summary(limit=30):
-    from botcore import clv_tracker
+    from botcore import clv_tracker, strategy_auto
     from botcore.app_tools import _agg
     try:
         with clv_tracker._conn() as c:
             rows = [dict(r) for r in c.execute(
                 "SELECT id, created_at, source, fixture_id, home, away, league, kickoff_utc, selection,"
                 " odds_taken, bookmaker, close_odds, clv, close_final, result, profit"
-                " FROM clv_picks WHERE source LIKE 'paper\\_%' ESCAPE '\\' ORDER BY id DESC")]
+                " FROM clv_picks ORDER BY id DESC")]
     except Exception as e:
         logger.error(f"paper_summary: {e}")
         rows = []
+    try:
+        auto = {x['key']: x for x in strategy_auto.overview()['strategies']}
+    except Exception as e:
+        logger.error(f"paper_summary, автопереключение: {e}")
+        auto = {}
     out = []
     for src, meta in PAPER.items():
-        sub = [r for r in rows if r['source'] == src]
+        key = strategy_auto.base_source(src)
+        sub = [r for r in rows if strategy_auto.base_source(r['source']) == key]   # и бумага, и реальные после включения
         s = _agg(sub)
         settled = [r for r in sub if r['result'] in ('win', 'loss', 'push')]
         s['profit'] = round(sum(r['profit'] or 0 for r in settled), 2)
         s['wins'] = sum(1 for r in settled if r['result'] == 'win')
-        code, text = verdict(s, meta['target'])
+        st = auto.get(key) or {}
         out.append({'source': src, **meta, **s, 'progress': min(100, round(s['n_clv'] / meta['target'] * 100)),
-                    'verdict': code, 'verdict_text': text, 'recent': sub[:limit]})
+                    'verdict': st.get('verdict', 'wait'), 'verdict_text': st.get('verdict_text', ''),
+                    'mode': st.get('mode', 'paper'), 'recent': sub[:limit]})
     return {'strategies': out}
 
 

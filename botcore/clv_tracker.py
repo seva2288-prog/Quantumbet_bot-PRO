@@ -435,16 +435,13 @@ def build_report(days=7, now=None):
             _verdict(sa),
             ]
     if paper_all:
-        from botcore.paper import NAMES as _pn
-        from botcore.lineups import NAMES as _ln
-        from botcore.asian import NAMES as _an
-        NAMES = {**_pn, **_ln, **_an}
+        from botcore.strategy_auto import source_name
         groups = {}
         for r in paper_all:
             groups.setdefault(r['source'], []).append(r)
         msg += ["", "<b>Бумажные стратегии (без ставок, за всё время):</b>"]
         for name, rs in sorted(groups.items()):
-            msg.append(_line(html.escape(NAMES.get(name, name)), _summary(rs)))
+            msg.append(_line(html.escape(source_name(name)), _summary(rs)))
     try:
         from botcore import cards_paper
         cl = cards_paper.report_lines()

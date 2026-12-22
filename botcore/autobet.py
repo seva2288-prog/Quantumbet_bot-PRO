@@ -45,6 +45,7 @@ __all__ = [
     'AutoBetManager',
     'autobet_manager',
     'determine_bet_result',
+    'settle_bet',
 ]
 
 
@@ -139,7 +140,7 @@ class AutoBetManager:
         if not self.enabled:
             return 0
         try:
-            from botcore import clv_tracker
+            from botcore import strategy_auto
             now_msk = datetime.utcnow() + timedelta(hours=3)
             cutoff = (datetime.utcnow() - timedelta(hours=72)).strftime('%Y-%m-%d %H:%M:%S')
             rows = storage.get_snapshots_since(cutoff)
@@ -177,7 +178,7 @@ class AutoBetManager:
                     if (p1 > 0) != (p2 > 0):
                         continue
                     for bt, odds in ((bt1, o1), (bt2, o2)):
-                        if clv_tracker.record_pick(
+                        if strategy_auto.submit(
                                 {'fixture_id': fid, 'home': m.get('home', ''), 'away': m.get('away', ''),
                                  'league': m.get('league', ''), 'match_time': m.get('match_time', '')},
                                 source=self.DC_PAIR_SOURCE,
@@ -270,17 +271,10 @@ class AutoBetManager:
                         live_updated += 1
                     continue
 
-                result = determine_bet_result(b.get('bet_type', ''), hg, ag)
+                result, profit = settle_bet(b.get('bet_label'), hg, ag, float(b.get('odds', 0)),
+                                            float(b.get('stake', 0)), bet_type=b.get('bet_type', ''))
                 if result == 'pending':
                     continue
-                odds = float(b.get('odds', 0))
-                stake = float(b.get('stake', 0))
-                if result == 'win':
-                    profit = round(stake * (odds - 1), 2)
-                elif result == 'loss':
-                    profit = -stake
-                else:
-                    profit = 0
                 match_key = b.get('match_key')
                 storage.autobet_settle(
                     match_key=match_key, result=result, profit=profit,
@@ -373,6 +367,8 @@ class AutoBetManager:
                 if not fid:
                     continue
                 bt = (b.get('bet_type') or '').lower()
+                if bt.startswith('lm_'):          # Line Movement: 'lm_2' — это П2, а не П1
+                    bt = bt[3:]
                 if bt == 'under' or 'тм' in bt:
                     mkt, sel = 'O/U 2.5', 'Under'
                 elif bt == 'over' or 'тб' in bt:
@@ -385,10 +381,11 @@ class AutoBetManager:
                     mkt, sel = '1X2', '1'
                 elif bt in ('п2', '2', 'away'):
                     mkt, sel = '1X2', '2'
-                elif bt == 'draw':
+                elif bt in ('draw', 'x'):
                     mkt, sel = '1X2', 'X'
-                else:
-                    mkt, sel = '1X2', '1'
+                else:                             # для этого рынка снимков линии нет
+                    storage.autobet_update_clv(match_key=b.get('match_key'), closing_odds=None, clv=None)
+                    continue
                 match_time_str = b.get('match_time', '')
                 before_iso = None
                 if match_time_str and match_time_str != '?':
@@ -483,6 +480,20 @@ def repair_1x2_pushes_storage():
 # ============================================================
 # ОПРЕДЕЛЕНИЕ РЕЗУЛЬТАТА СТАВКИ
 # ============================================================
+def settle_bet(label, home_goals, away_goals, odds, stake, bet_type=''):
+    """-> (result, profit). Азиатские линии ('Ф1 -0.25', 'ТБ 2.75') — с возвратом и половинным расчётом."""
+    from botcore import asian
+    res = asian.outcome(label, home_goals, away_goals, odds)
+    if res:
+        return res[0], round(stake * res[1], 2)
+    result = determine_bet_result(bet_type or label, home_goals, away_goals)
+    if result == 'pending':                   # 'lm_2' и подобные типы понятны только по подписи
+        result = determine_bet_result(label, home_goals, away_goals)
+    if result == 'win':
+        return result, round(stake * (odds - 1), 2)
+    return result, (-stake if result == 'loss' else 0)
+
+
 def determine_bet_result(bet_type, home_goals, away_goals):
     total = home_goals + away_goals
     bt = (bet_type or '').lower()
@@ -504,6 +515,8 @@ def determine_bet_result(bet_type, home_goals, away_goals):
         return 'win' if home_goals >= away_goals else 'loss'
     if 'x2' in bt:
         return 'win' if away_goals >= home_goals else 'loss'
+    if 'обз нет' in bt or 'btts_no' in bt:
+        return 'loss' if home_goals > 0 and away_goals > 0 else 'win'
     if 'обз' in bt or 'btts' in bt:
         return 'win' if home_goals > 0 and away_goals > 0 else 'loss'
     if 'ничья' in bt or bt == 'x' or '(x)' in bt:

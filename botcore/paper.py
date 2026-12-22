@@ -59,11 +59,11 @@ def record_paper_picks(matches, get_odds=None, record=None, parse_time=None):
     """Проверяет матчи лиг из RULES и пишет сработавшие ставки в CLV-трекер. -> число новых записей."""
     if not getattr(Config, 'PAPER_STRATEGIES_ENABLED', True):
         return 0
-    from botcore import clv_tracker
+    from botcore import strategy_auto
     if get_odds is None:
         from botcore.football_api import football_api   # экземпляр клиента, не модуль
         get_odds = football_api.get_match_odds
-    record = record or clv_tracker.record_pick
+    record = record or strategy_auto.submit          # режим (бумага / реальная / выкл) решает strategy_auto
     if parse_time is None:
         from botcore.common import parse_match_time_to_msk as parse_time
     leagues = {r[0] for r in RULES.values()}
@@ -91,7 +91,7 @@ def record_paper_picks(matches, get_odds=None, record=None, parse_time=None):
         teams = match.get('teams') or {}
         for source, sel, p, odds, bookmaker in evaluate(lid, fo):
             pick = {'fixture_id': fid, 'home': (teams.get('home') or {}).get('name', ''),
-                    'away': (teams.get('away') or {}).get('name', ''), 'league': lg.get('name', ''),
+                    'away': (teams.get('away') or {}).get('name', ''), 'league': lg.get('name', ''), 'league_id': lid,
                     'match_time': parse_time(fx.get('date', ''))}
             bb = {'type': market.BET_TYPE[sel], 'label': sel, 'odds': odds, 'bookmaker': bookmaker,
                   'prob': round(p * 100, 1)}

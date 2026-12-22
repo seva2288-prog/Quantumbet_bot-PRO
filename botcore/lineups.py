@@ -177,11 +177,11 @@ def lineups_job(request=None, get_odds=None, record=None, now=None):
     """Раз в 10 минут: матчи, до которых 3–75 минут и уже есть составы. -> число новых записей."""
     if not getattr(Config, 'LINEUP_PAPER_ENABLED', True):
         return 0
-    from botcore import clv_tracker
+    from botcore import clv_tracker, strategy_auto
     from botcore.common import parse_match_time_to_msk
     request = request or _api()
     get_odds = get_odds or clv_tracker.fetch_fixture_odds
-    record = record or clv_tracker.record_pick
+    record = record or strategy_auto.submit
     now = now or datetime.now(timezone.utc)
     leagues = set(getattr(Config, 'LEAGUES', []) or [])
     added = 0
@@ -225,7 +225,8 @@ def lineups_job(request=None, get_odds=None, record=None, now=None):
             if not sides or not fair:
                 continue
             pick = {'fixture_id': fid, 'home': entry['home'], 'away': entry['away'],
-                    'league': entry['league'], 'match_time': parse_match_time_to_msk(fx.get('date', ''))}
+                    'league': entry['league'], 'league_id': lg.get('id'),
+                    'match_time': parse_match_time_to_msk(fx.get('date', ''))}
             for source, sel in zip(('paper_lineup', 'paper_lineup_inv'), sides):
                 mkt, parts, price_key = market.SELECTIONS[sel]
                 price, book = market.best_price(odds, price_key)

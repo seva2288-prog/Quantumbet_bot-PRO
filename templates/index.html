@@ -1492,8 +1492,13 @@
                 <button class="btn btn-outline" onclick="loadPaperPage()" style="padding:4px 10px;font-size:10px;">🔄</button>
             </div>
             <div style="font-size:11px;color:var(--text-tertiary);">
-                Ставки только записываются: без сигналов и автоставок. Решаем по CLV после нужного числа ставок.
+                Ставки только записываются: без сигналов и автоставок. Раз в неделю бот сам решает по CLV, что включить, а что выключить.
             </div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h2>🤖 Автопереключение</h2>
+                <button id="saToggle" class="tools-chip" onclick="saSetAuto()">…</button></div>
+            <div id="strategyAuto"><div class="skeleton" style="height:60px;"></div></div>
         </div>
         <div id="paperList"></div>
         <div class="card">
@@ -2254,7 +2259,7 @@
 <script src="{{ url_for('static', filename='js/13-anomalies-init.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/14-today-calendar.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/15-tools.js') }}?v=27"></script>
-<script src="{{ url_for('static', filename='js/16-extras.js') }}?v=7"></script>
+<script src="{{ url_for('static', filename='js/16-extras.js') }}?v=8"></script>
 <script src="{{ url_for('static', filename='js/17-design.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/18-iptv.js') }}?v=1"></script>
 </body>
