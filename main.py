@@ -206,19 +206,17 @@ if __name__ == "__main__":
     )
     # ★ АВТОПОИСК: полный поиск (как /update) в фиксированные часы МСК.
     #   Cron, а не «раз в 6 ч от старта»: деплой больше не сбрасывает расписание.
-    if getattr(Config, 'AUTO_SEARCH_ENABLED', True) and Config.AUTO_SEARCH_HOURS_MSK:
+    if getattr(Config, 'AUTO_SEARCH_ENABLED', True) and Config.AUTO_SEARCH_TIMES_MSK:
         odds_scheduler.add_job(
             func=safe_job(auto_search_job, "auto_search"),
-            trigger='cron',
-            hour=','.join(str(h) for h in Config.AUTO_SEARCH_HOURS_MSK), minute=0,
-            timezone='Europe/Moscow',
+            trigger=auto_search_trigger(),
             id='auto_search',
             replace_existing=True,
             max_instances=1,
             misfire_grace_time=1800,
             coalesce=True
         )
-        logger.info(f"🤖 Автопоиск: {Config.AUTO_SEARCH_HOURS_MSK} МСК")
+        logger.info(f"🤖 Автопоиск: {', '.join(Config.AUTO_SEARCH_TIMES_MSK)} МСК")
     odds_scheduler.add_job(
         func=safe_job(lambda: storage.cleanup_old_odds_history(days=14), "cleanup_odds"),
         trigger='cron', hour=4, minute=0, id='odds_cleanup',

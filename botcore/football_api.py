@@ -37,6 +37,7 @@ from app.llm import (
 )
 
 
+from botcore import odds_age
 from botcore.common import *  # noqa: F401,F403
 
 __all__ = [
@@ -540,6 +541,7 @@ class FootballAPI:
                 for item in data['response'] or []:
                     books.extend(item.get('bookmakers') or [])
                 result = self._extract_best_odds(books)
+                result['updated_at'] = odds_age.response_update(data['response'])
                 if result.get('best_odds', 0) > 0:
                     self.cache.set(cache_key, result)
                     return result
@@ -583,6 +585,7 @@ class FootballAPI:
                 bms = item.get('bookmakers') or []
                 if fid and bms:
                     result[fid] = self._extract_best_odds(bms)
+                    result[fid]['updated_at'] = odds_age.parse_update(item.get('update'))
             try:
                 total = int((data.get('paging') or {}).get('total', 1) or 1)
             except Exception:

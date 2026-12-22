@@ -21,7 +21,7 @@ import re
 from statistics import median
 
 from app.config import Config
-from botcore import market
+from botcore import market, odds_age
 
 logger = logging.getLogger(__name__)
 
@@ -238,7 +238,7 @@ def record_picks(matches, get_odds=None, record=None, parse_time=None):
         except Exception as e:
             logger.error(f"[asian] кэфы {fid}: {e}")
             continue
-        if not fo or not fo.get('asian'):
+        if not fo or not fo.get('asian') or odds_age.is_stale(fo):
             continue
         checked += 1
         teams = match.get('teams') or {}

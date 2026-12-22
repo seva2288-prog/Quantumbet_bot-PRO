@@ -37,6 +37,7 @@ from app.llm import (
 )
 
 
+from botcore import odds_age
 from botcore.common import *  # noqa: F401,F403
 from botcore.football_api import *  # noqa: F401,F403
 from botcore.autobet import *  # noqa: F401,F403
@@ -235,6 +236,7 @@ def _persist_lm_picks(picks):
     for p in picks:
         p.pop('_preloaded_odds', None)
         p.pop('_preloaded_preds', None)
+        odds_age.add_min_odds(p.get('best_bet'))
 
     try:
         from botcore import clv_tracker
@@ -285,6 +287,7 @@ def has_signal(md):
 
 def publish_signal(md):
     """Один сигнал вне общего поиска (стратегия, включённая автоматом): кэш, история, Telegram, автоставка."""
+    odds_age.add_min_odds(md.get('best_bet'))
     with cache_lock:
         cache = storage.load_cache()
         for k in ('top_matches', 'all_analyzed'):
@@ -327,6 +330,7 @@ def _save_signals(picks):
             'market_anchored': bool(bb.get('market_anchored')),
             'prob_source': bb.get('prob_source', ''),
             'fair_odds': bb.get('fair_odds'),
+            'min_odds': bb.get('min_odds'),      # «брать от»: ниже перевеса уже нет
             'model_prob': bb.get('model_prob'),
             'steam_move': (md.get('source') or 'line_movement') == 'line_movement',
             'clv_adjusted': True, 'score': 0,
@@ -353,6 +357,7 @@ def _save_signals(picks):
                        f"🏟️ {_html.escape(str(md.get('home', '')))} vs {_html.escape(str(md.get('away', '')))}\n"
                        f"🏆 {_html.escape(str(md.get('league', '')))}\n"
                        f"🎯 {_html.escape(str(bb.get('label', '—')))} @ {bb.get('odds', '—')}\n"
+                       + (f"✋ <b>Брать от {bb['min_odds']:.2f}</b>, ниже перевеса нет\n" if bb.get('min_odds') else '') +
                        f"📈 EV: {bb.get('ev', 0)}% | Prob: {bb.get('prob', 0)}%\n"
                        f"🏦 {_html.escape(str(bb.get('bookmaker', '—')))}\n"
                        f"🕒 Начало: {md.get('match_time', '—')} (МСК)")

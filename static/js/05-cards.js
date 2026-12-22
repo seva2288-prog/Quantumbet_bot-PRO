@@ -218,6 +218,9 @@ function renderMarketInfo(best, m) {
     if (best.market_anchored && best.bookmaker && best.bookmaker !== '—') {
         parts.push(`лучший кэф у ${escapeHtml(best.bookmaker)}`);
     }
+    const takeLine = best.min_odds
+        ? `<div>✋ Брать от <b style="color:var(--text-primary);">${Number(best.min_odds).toFixed(2)}</b>, ниже перевеса нет</div>`
+        : '';
     let clvLine = '';
     if (c && c.clv != null) {
         const v = Number(c.clv);
@@ -235,9 +238,9 @@ function renderMarketInfo(best, m) {
             ? `<div>💰 Ставка по Келли: <b style="color:var(--text-primary);">$${st.toFixed(2)}</b> (${bankroll.kelly_fraction} Келли, банк $${Number(bankroll.bank).toFixed(0)})</div>`
             : '';
     }
-    if (!parts.length && !clvLine && !kellyLine) return '';
+    if (!parts.length && !takeLine && !clvLine && !kellyLine) return '';
     return `<div style="margin-top:6px;font-size:10px;color:var(--text-tertiary);line-height:1.5;">
-        ${parts.length ? '<div>' + parts.join(' • ') + '</div>' : ''}${kellyLine}${clvLine}</div>`;
+        ${parts.length ? '<div>' + parts.join(' • ') + '</div>' : ''}${takeLine}${kellyLine}${clvLine}</div>`;
 }
 
 function dmClvHtml(d, m) {

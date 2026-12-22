@@ -173,7 +173,7 @@ function buildAllItems(history, matches) {
                 fixture_id: h.fixture_id,
                 best_bet: { label: h.bet, odds: h.odds, ev: h.ev, prob: h.prob,
                             market_anchored: h.market_anchored, prob_source: h.prob_source,
-                            fair_odds: h.fair_odds, bookmaker: h.bookmaker, stake: h.stake,
+                            fair_odds: h.fair_odds, min_odds: h.min_odds, bookmaker: h.bookmaker, stake: h.stake,
                             movement_pct: h.movement_pct, movement_hours: h.movement_hours,
                             old_odds: h.old_odds, snapshots_count: h.snapshots_count,
                             direction: h.direction },
