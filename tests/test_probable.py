@@ -62,7 +62,7 @@ def test_derived_probabilities_match_market():
 
 
 def fixture(fid, league=39, status='NS'):
-    return {'fixture': {'id': fid, 'date': '2026-12-20T15:00:00+00:00', 'status': {'short': status}},
+    return {'fixture': {'id': fid, 'date': '2030-12-20T15:00:00+00:00', 'status': {'short': status}},
             'teams': {'home': {'name': f'H{fid}'}, 'away': {'name': f'A{fid}'}},
             'league': {'id': league, 'name': 'L'}}
 

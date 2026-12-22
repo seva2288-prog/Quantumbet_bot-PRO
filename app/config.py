@@ -150,8 +150,12 @@ class Config:
     # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
     # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
     AUTO_SEARCH_ENABLED = os.getenv("AUTO_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")
-    AUTO_SEARCH_HOURS_MSK = [int(h) for h in os.getenv("AUTO_SEARCH_HOURS_MSK", "9,13,17,21").split(",")
-                             if h.strip()]
+    # Время — сразу после обновления кэфов в API-Football (примерно 11:00–11:35, 15:00–15:35,
+    # 19:00–19:35 и 21:00 МСК): в остальные часы линия уже старая и ставки по ней не ищем.
+    AUTO_SEARCH_TIMES_MSK = [t.strip() for t in os.getenv("AUTO_SEARCH_TIMES_MSK", "11:40,15:40,19:40,21:10").split(",")
+                             if t.strip()]
+    # Кэфы старше стольких минут в рыночные ставки не берём (botcore/odds_age.py). 0 — не проверять.
+    ODDS_MAX_AGE_MIN = float(os.getenv("ODDS_MAX_AGE_MIN", "75"))
     MIN_ODDS = 1.40
     MAX_ODDS = 8.00
 

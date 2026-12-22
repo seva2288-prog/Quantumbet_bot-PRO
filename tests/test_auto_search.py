@@ -38,8 +38,9 @@ def test_auto_search_releases_lock_on_error(monkeypatch):
 
 
 def test_schedule_hours_are_valid_cron():
-    hours = ','.join(str(h) for h in Config.AUTO_SEARCH_HOURS_MSK)
-    CronTrigger(hour=hours, minute=0, timezone='Europe/Moscow')
+    for t in Config.AUTO_SEARCH_TIMES_MSK:
+        hour, minute = t.split(':')
+        CronTrigger(hour=hour, minute=minute, timezone='Europe/Moscow')
 
 
 def test_paper_default_odds_uses_client_instance(monkeypatch):

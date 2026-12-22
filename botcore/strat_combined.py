@@ -48,7 +48,7 @@ from botcore.strat_value import *  # noqa: F401,F403
 from botcore.lm_helpers import *  # noqa: F401,F403
 from botcore.strat_lm import *  # noqa: F401,F403
 from botcore.results import *  # noqa: F401,F403
-from botcore import strategy_auto
+from botcore import odds_age, strategy_auto
 
 __all__ = [
     'calc_match_score',
@@ -195,6 +195,37 @@ def _league_id(match):
         return None
 
 
+def _kicked_off(match, now=None):
+    """Матч уже начался: список матчей кэшируется, и статус NS в нём может быть старым."""
+    try:
+        kick = datetime.fromisoformat(str(match['fixture']['date']).replace('Z', '+00:00'))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return kick.tzinfo is not None and kick <= (now or datetime.now(timezone.utc))
+
+
+def _with_fresh_odds(matches, now=None):
+    """Матчи, по которым можно ставить: ещё не начались и линия не старше ODDS_MAX_AGE_MIN."""
+    out, stale = [], 0
+    for m in matches or []:
+        if _kicked_off(m, now):
+            continue
+        fid = ((m or {}).get('fixture') or {}).get('id')
+        fo = m.get('_preloaded_odds')
+        if not fo and fid:
+            fo = football_api.get_match_odds(fid)
+            if fo:
+                m = {**m, '_preloaded_odds': fo}
+        if odds_age.is_stale(fo, now):
+            stale += 1
+            continue
+        out.append(m)
+    odds_age.last_skipped['stale'] = stale
+    if stale:
+        logger.info(f"🕒 Кэфы старше {Config.ODDS_MAX_AGE_MIN:.0f} мин: пропущено матчей {stale}")
+    return out
+
+
 def find_market_picks(matches, exclude=()):
     """top + value + ТМ 2.5 в рыночном режиме; по матчу одна ставка с наибольшим перевесом."""
     if not getattr(Config, 'MARKET_STRATEGIES_ENABLED', True):
@@ -207,7 +238,8 @@ def find_market_picks(matches, exclude=()):
     league_of = {((m or {}).get('fixture') or {}).get('id'): _league_id(m) for m in (matches or [])}
     if allowed:
         matches = [m for m in (matches or []) if _league_id(m) in allowed]
-    logger.info(f"🎯 Рыночные стратегии: {len(matches or [])} матчей в лигах рынка")
+    matches = _with_fresh_odds(matches)
+    logger.info(f"🎯 Рыночные стратегии: {len(matches)} матчей в лигах рынка со свежими кэфами")
     found = []
     for name, fn in (('value', find_value_matches),
                      ('ТМ 2.5', find_tm25_matches),
@@ -273,7 +305,7 @@ def find_probable_picks(matches, exclude=(), get_odds=None):
         except Exception as e:
             logger.error(f"[probable] кэфы {fid}: {e}")
             continue
-        if not fo:
+        if not fo or odds_age.is_stale(fo) or _kicked_off(match):
             continue
         checked += 1
         res = probable.probable_outcomes(fo, top_n=top_n, min_prob=min_prob,

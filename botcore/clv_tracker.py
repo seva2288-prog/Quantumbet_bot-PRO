@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 from app.config import Config
-from botcore import market
+from botcore import market, odds_age
 
 logger = logging.getLogger(__name__)
 
@@ -229,7 +229,9 @@ def fetch_fixture_odds(fixture_id):
         books.extend(item.get('bookmakers') or [])
     if not books:
         return None
-    return football_api._extract_best_odds(books)
+    out = football_api._extract_best_odds(books)
+    out['updated_at'] = odds_age.response_update(data['response'])
+    return out
 
 
 def closing_from_odds(odds_data, selection):
@@ -275,7 +277,12 @@ def capture_closing(now=None, fetch=None):
             continue
         if not odds_data:
             continue
+        upd = odds_data.get('updated_at')
         for r in picks:
+            # линия не обновлялась после ставки: это тот же снимок, по которому её выбрали,
+            # CLV по нему просто повторил бы заявленный перевес
+            if upd and upd <= r['created_at']:
+                continue
             cl = closing_from_odds(odds_data, r['selection'])
             if not cl:
                 continue
@@ -283,7 +290,7 @@ def capture_closing(now=None, fetch=None):
             clv = (r['odds_taken'] * p - 1) * 100
             with _lock, _conn() as c:
                 c.execute("UPDATE clv_picks SET close_prob=?, close_source=?, close_odds=?, close_at=?, clv=?"
-                          " WHERE id=?", (round(p, 5), src, price, _iso(now), round(clv, 2), r['id']))
+                          " WHERE id=?", (round(p, 5), src, price, upd or _iso(now), round(clv, 2), r['id']))
             done += 1
     if done:
         logger.info(f"📊 CLV: обновлено закрытие для {done} ставок")

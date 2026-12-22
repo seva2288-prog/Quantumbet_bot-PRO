@@ -37,6 +37,7 @@ from app.llm import (
 )
 
 
+from botcore import odds_age
 from botcore.common import *  # noqa: F401,F403
 from botcore.football_api import *  # noqa: F401,F403
 from botcore.autobet import *  # noqa: F401,F403
@@ -64,6 +65,7 @@ __all__ = [
     'api_trigger_search',
     'api_search_status',
     'auto_search_job',
+    'auto_search_trigger',
 ]
 
 
@@ -247,7 +249,7 @@ def webhook():
                                                 f"{llm_str}\n")
                                 send_telegram(msg)
                             else:
-                                send_telegram("❌ Ничего не найдено")
+                                send_telegram("❌ Ничего не найдено" + odds_age.skipped_note())
                         else:
                             send_telegram("❌ Матчей нет")
                     finally:
@@ -641,9 +643,9 @@ def api_trigger_search():
             if matches:
                 top = find_top_matches_with_tm25(matches)
                 if top:
-                    send_telegram(f"✅ <b>Найдено:</b> {len(top)}")
+                    send_telegram(f"✅ <b>Найдено:</b> {len(top)}" + odds_age.skipped_note())
                 else:
-                    send_telegram("❌ Ничего не найдено")
+                    send_telegram("❌ Ничего не найдено" + odds_age.skipped_note())
             else:
                 send_telegram("❌ Матчей нет")
         except Exception as e:
@@ -683,6 +685,17 @@ def api_search_status():
 # ============================================================
 # АВТОПОИСК ПО РАСПИСАНИЮ (то же, что /update)
 # ============================================================
+def auto_search_trigger(times=None):
+    """Расписание автопоиска: список 'ЧЧ:ММ' по Москве -> триггер планировщика."""
+    from apscheduler.triggers.combining import OrTrigger
+    from apscheduler.triggers.cron import CronTrigger
+    crons = []
+    for t in times or Config.AUTO_SEARCH_TIMES_MSK:
+        hour, _, minute = str(t).partition(':')
+        crons.append(CronTrigger(hour=int(hour), minute=int(minute or 0), timezone='Europe/Moscow'))
+    return OrTrigger(crons)
+
+
 def auto_search_job():
     """Полный поиск: матчи дня + все стратегии + сигналы/CLV/автоставки.
     Пропускается, если поиск уже идёт (/update или кнопка в приложении)."""
@@ -696,7 +709,8 @@ def auto_search_job():
         matches = get_matches_with_factors()
         top = find_top_matches_with_tm25(matches) if matches else []
         n = len(top or [])
-        send_telegram(f"🤖 <b>Автопоиск</b>: матчей {len(matches or [])}, сигналов {n}")
+        send_telegram(f"🤖 <b>Автопоиск</b>: матчей {len(matches or [])}, сигналов {n}"
+                      + (odds_age.skipped_note() if matches else ''))
         return n
     finally:
         search_running = False

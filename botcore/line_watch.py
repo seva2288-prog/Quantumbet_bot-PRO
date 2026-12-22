@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 from app.config import Config
-from botcore import market
+from botcore import market, odds_age
 from botcore.common import DATA_DIR, logger
 
 FILE = 'line_history.json'
@@ -161,7 +161,8 @@ def late_pick(odds_data, rec, kick_ts, now_ts, record=None):
     """Поздний скан: за LATE_SCAN_HOURS ч до начала — лучшая ставка с перевесом над честной ценой
     Pinnacle (market.pick_best_bet) в бумагу paper_late_value. Одна запись на матч.
     -> строка ставки или None."""
-    if not getattr(Config, 'LATE_SCAN_ENABLED', True) or rec.get('late'):
+    if not getattr(Config, 'LATE_SCAN_ENABLED', True) or rec.get('late') or odds_age.is_stale(
+            odds_data, datetime.fromtimestamp(now_ts, timezone.utc)):
         return None
     left = (kick_ts or 0) - now_ts
     if not (0 < left <= float(getattr(Config, 'LATE_SCAN_HOURS', 3)) * 3600):
@@ -231,7 +232,9 @@ def line_watch_job(fixtures=None, fetch_league=None, notify=None, now=None):
                 drops = check_drops(rec)
                 if not drops:
                     continue
-                offers = {k: value_offer(fo, k) for _, k, *_ in drops}
+                # по старой линии не пушим: кэф конторы мог уже упасть, проверим на следующем обновлении
+                stale = odds_age.is_stale(fo, datetime.fromtimestamp(now_ts, timezone.utc))
+                offers = {k: None if stale else value_offer(fo, k) for _, k, *_ in drops}
                 push = [x for x in drops if offers.get(x[1])]
                 if push and getattr(Config, 'LINE_ALERTS_ENABLED', True):
                     notify(alert_text(rec, push, offers))
