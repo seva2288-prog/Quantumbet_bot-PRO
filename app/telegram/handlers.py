@@ -8,6 +8,13 @@ from app.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+def _kickoff(match):
+    try:
+        return datetime.strptime(str(match.get('match_time')), '%d.%m.%Y %H:%M')
+    except ValueError:
+        return datetime.max
+
+
 class Handlers:
     def __init__(self):
         self.token = Config.TELEGRAM_TOKEN
@@ -20,8 +27,8 @@ class Handlers:
         return """🤖 <b>Quantum Bet Bot</b>
 
 <b>🚀 Основные:</b>
-/update — полный поиск матчей на сегодня
-/today — ТОП-5 матчей из кэша
+/update — полный поиск матчей на неделю вперёд
+/today — ближайшие 5 матчей со ставками
 /analyze [матч] — детальный анализ матча
 /status — статус бота
 /stop — остановить поиск
@@ -104,7 +111,8 @@ class Handlers:
         if not matches:
             return "📭 Нет матчей в кэше. Запусти /update"
 
-        msg = "📊 <b>ТОП-5 МАТЧЕЙ</b>\n\n"
+        matches = sorted(matches, key=_kickoff)
+        msg = "📊 <b>БЛИЖАЙШИЕ 5 МАТЧЕЙ</b>\n\n"
         for i, m in enumerate(matches[:5], 1):
             msg += f"{i}. 🏟️ {m.get('home')} vs {m.get('away')}\n"
             msg += f"   🏆 {m.get('league')}\n"

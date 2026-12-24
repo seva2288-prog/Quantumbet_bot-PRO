@@ -446,7 +446,7 @@ def parse_match_time_to_msk(date_str):
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        dt_msk = dt + timedelta(hours=TIMEZONE_OFFSET)
+        dt_msk = dt.astimezone(timezone.utc) + timedelta(hours=TIMEZONE_OFFSET)   # время бывает и в UTC, и в МСК
         return dt_msk.strftime("%d.%m.%Y %H:%M")
     except Exception as e:
         logger.warning(f"⚠️ Дата '{date_str}': {e}")

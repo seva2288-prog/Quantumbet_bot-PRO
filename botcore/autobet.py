@@ -52,6 +52,15 @@ __all__ = [
 # ============================================================
 # AUTO BET MANAGER
 # ============================================================
+def not_started(match_time):
+    """Матч ('дд.мм.гггг чч:мм' МСК) ещё впереди: запрашивать счёт рано."""
+    try:
+        kick = datetime.strptime(str(match_time), '%d.%m.%Y %H:%M')
+    except ValueError:
+        return False
+    return kick > datetime.now() + timedelta(hours=TIMEZONE_OFFSET)
+
+
 class AutoBetManager:
     DEFAULT_BANK = 1000.0
     DEFAULT_STAKE_PCT = 0.02
@@ -227,6 +236,8 @@ class AutoBetManager:
             updated = 0
             live_updated = 0
             for b in pending:
+                if not_started(b.get('match_time')):
+                    continue
                 fid = b.get('fixture_id')
                 home = b.get('home', '')
                 away = b.get('away', '')
@@ -316,7 +327,7 @@ class AutoBetManager:
 
             for b in pending:
                 fid = b.get('fixture_id')
-                if not fid:
+                if not fid or not_started(b.get('match_time')):
                     continue
                 match_time_str = b.get('match_time', '')
                 if match_time_str and match_time_str != '?':

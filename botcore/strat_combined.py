@@ -152,13 +152,16 @@ def find_top_matches_with_tm25(matches):
 
     # 2. Рыночные стратегии: вероятность из линии Pinnacle без маржи, кэф — лучший реальный
     #    (botcore/market.py). Раньше они были написаны, но из /update не вызывались.
-    market_picks = find_market_picks(matches, exclude=lm_matches)
+    #    Матч, на который ставка уже есть, пропускаем: при поиске на неделю он встречается
+    #    в десятках запусков, и вторая ставка на него испортила бы CLV-учёт.
+    taken = list(lm_matches) + _with_pending_bet()
+    market_picks = find_market_picks(matches, exclude=taken)
 
     # 3. «Вероятные исходы»: самый вероятный исход матча (p ≥ 60%) с кэфом выше честного
     #    (botcore/probable.py) — по матчам, где других сигналов нет.
     try:
         probable_picks = strategy_auto.split_picks(
-            find_probable_picks(matches, exclude=list(lm_matches) + market_picks))
+            find_probable_picks(matches, exclude=taken + market_picks))
     except Exception as e:
         logger.exception(f"❌ Вероятные исходы упали: {e}")
         probable_picks = []
@@ -174,18 +177,38 @@ def find_top_matches_with_tm25(matches):
 
     # 5. Бумажные стратегии: запись в CLV-трекер; те, что автомат включил (botcore/strategy_auto.py),
     #    дают сигнал. После п. 4, чтобы на матч с уже выбранной ставкой второй сигнал не шёл.
+    #    Только ближайший игровой день: по дальним матчам эксперименты стали бы несравнимы с прежними.
+    near = [m for m in matches or [] if not (m or {}).get('_days_ahead')]
     try:
         from botcore import paper
-        paper.record_paper_picks(matches)
+        paper.record_paper_picks(near)
     except Exception as e:
         logger.exception(f"❌ Бумажные стратегии упали: {e}")
     try:
         from botcore import asian
-        asian.record_picks(matches)
+        asian.record_picks(near)
     except Exception as e:
         logger.exception(f"❌ Бумага «азиатские линии» упала: {e}")
 
     return picks
+
+
+def _with_pending_bet():
+    """Матчи, по которым у бота уже есть нерассчитанная ставка (в формате exclude)."""
+    try:
+        return [{'fixture_id': b['fixture_id']} for b in storage.load_history()
+                if b.get('fixture_id') and b.get('result') in ('pending', None)]
+    except Exception as e:
+        logger.error(f"Список сделанных ставок: {e}")
+        return []
+
+
+def _by_day(matches):
+    """Матчи по игровым дням: лимиты стратегий («не больше N ставок») действуют на день, а не на неделю."""
+    days = defaultdict(list)
+    for m in matches or []:
+        days[(m or {}).get('_days_ahead') or 0].append(m)
+    return [days[d] for d in sorted(days)] or [[]]
 
 
 def _league_id(match):
@@ -240,6 +263,13 @@ def find_market_picks(matches, exclude=()):
         matches = [m for m in (matches or []) if _league_id(m) in allowed]
     matches = _with_fresh_odds(matches)
     logger.info(f"🎯 Рыночные стратегии: {len(matches)} матчей в лигах рынка со свежими кэфами")
+    taken = {m.get('fixture_id') for m in exclude if m.get('fixture_id')}
+    return [p for day in _by_day(matches) for p in _market_day(day, taken, league_of)]
+
+
+def _market_day(matches, taken, league_of):
+    """Рыночные стратегии по матчам одного игрового дня."""
+    matches = [m for m in matches if ((m or {}).get('fixture') or {}).get('id') not in taken]
     found = []
     for name, fn in (('value', find_value_matches),
                      ('ТМ 2.5', find_tm25_matches),
@@ -252,7 +282,6 @@ def find_market_picks(matches, exclude=()):
         except Exception as e:
             logger.exception(f"❌ Стратегия {name} упала: {e}")
 
-    taken = {m.get('fixture_id') for m in exclude if m.get('fixture_id')}
     best = {}
     for m in found:
         fid = m.get('fixture_id')
@@ -332,11 +361,18 @@ def find_probable_picks(matches, exclude=(), get_odds=None):
             'bets': [best_bet], 'best_bet': best_bet,
             'probable': res['outcomes'],
             'source': 'probable', 'weather_reason': '',
+            '_days_ahead': match.get('_days_ahead') or 0,
         })
     found.sort(key=lambda m: (m['best_bet']['prob'], m['best_bet']['ev']), reverse=True)
-    limit = int(getattr(Config, 'PROBABLE_MAX_PICKS', 10))
-    logger.info(f"🎲 Вероятные исходы: проверено {checked} матчей, ставок {len(found)}, взято {min(limit, len(found))}")
-    return found[:limit]
+    limit = int(getattr(Config, 'PROBABLE_MAX_PICKS', 10))      # на игровой день
+    per_day, out = defaultdict(int), []
+    for m in found:
+        day = m.pop('_days_ahead')
+        if per_day[day] < limit:
+            per_day[day] += 1
+            out.append(m)
+    logger.info(f"🎲 Вероятные исходы: проверено {checked} матчей, ставок {len(found)}, взято {len(out)}")
+    return out
 
 
 # ============================================================
@@ -366,18 +402,20 @@ def update_pending_bets():
     if not pending_bets:
         return {'ft': 0, 'live': 0}
         
+    now_msk = datetime.now() + timedelta(hours=TIMEZONE_OFFSET)
     dates_to_fetch = set()
     for bet in pending_bets:
         match_time = bet.get('match_time', '')
         if match_time and match_time != '?':
             try:
                 dt = datetime.strptime(match_time, "%d.%m.%Y %H:%M")
-                dates_to_fetch.add(dt.strftime('%Y-%m-%d'))
-            except:
+                if dt <= now_msk:        # ставки на неделю вперёд ждут начала матча без запросов
+                    dates_to_fetch.add(dt.strftime('%Y-%m-%d'))
+            except ValueError:
                 pass
     
     if not dates_to_fetch:
-        logger.warning("Нет валидных дат для обновления pending")
+        logger.info("Начавшихся матчей среди pending нет")
         return {'ft': 0, 'live': 0}
         
     # Запрашиваем результаты батчем по датам
