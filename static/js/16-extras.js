@@ -84,6 +84,10 @@ async function loadBestOdds(fid, boxId) {
         box.innerHTML = title + `<div style="font-size:11px;color:var(--text-tertiary);">${escapeHtml(d.error || 'Нет данных')}</div>`;
         return;
     }
+    if (d.started) {
+        box.innerHTML = title + '<div style="font-size:11px;color:var(--text-tertiary);">Матч начался: предматчевые кэфы уже не действуют.</div>';
+        return;
+    }
     const items = (d.selections || []).map(s => {
         const b = s.best;
         const edge = s.edge != null ? `<span style="color:${signColor(s.edge)};font-weight:700;">${fmtSigned(s.edge)}</span>` : '';

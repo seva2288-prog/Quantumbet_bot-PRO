@@ -7,6 +7,7 @@
     1Х  = фора хозяев +0.5      Х2 = фора гостей +0.5
 Иногда на форе кэф выше, чем на П1 или двойном шансе у той же или другой конторы.
 """
+import time
 from statistics import median
 
 from botcore import market
@@ -73,6 +74,10 @@ def best_odds_for_fixture(fixture_id, fetch=None, rows=ROWS_PER_SELECTION):
     data = app_tools._fixture_odds(int(fixture_id), fetch)
     if not data:
         return {'error': 'у матча пока нет линии у букмекеров'}
+    kick = data.get('kickoff_ts')
+    if kick and kick <= time.time():
+        # /odds отдаёт только предматчевую линию: во время игры эти кэфы уже нельзя взять
+        return {'selections': [], 'bookmakers': 0, 'started': True}
     return best_odds(data, rows=rows)
 
 

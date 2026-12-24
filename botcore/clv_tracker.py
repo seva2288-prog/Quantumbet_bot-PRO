@@ -241,6 +241,7 @@ def fetch_fixture_odds(fixture_id):
         return None
     out = football_api._extract_best_odds(books)
     out['updated_at'] = odds_age.response_update(data['response'])
+    out['kickoff_ts'] = (data['response'][0].get('fixture') or {}).get('timestamp')
     return out
 
 

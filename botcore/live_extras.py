@@ -167,6 +167,13 @@ def live_details(fid, request=None, now=None, ttl=LIVE_DETAILS_TTL):
     return out
 
 
+def prime_details(fixtures, now=None):
+    """Кладёт в кэш разобранные ответы /fixtures?ids=: enrich_live не будет спрашивать каждый матч отдельно."""
+    now = now if now is not None else time.time()
+    for f in fixtures or []:
+        _details_cache[(f.get('fixture') or {}).get('id')] = (now, parse_details(f))
+
+
 # ------------------------------------------------------------
 # остальное
 # ------------------------------------------------------------
@@ -219,8 +226,9 @@ def late85_flags(fids):
     return out
 
 
-def enrich_live(items, request=None):
-    """Дополняет карточки /api/live. Меняет items на месте и возвращает их."""
+def enrich_live(items, request=None, fetch_details=True):
+    """Дополняет карточки /api/live. Меняет items на месте и возвращает их.
+    fetch_details=False — события и статистика уже в items, API не спрашиваем."""
     fids = [m.get('fixture_id') for m in items if m.get('fixture_id')]
     try:
         mine = my_bets_by_fixture(fids)
@@ -238,7 +246,7 @@ def enrich_live(items, request=None):
     except Exception as e:
         logger.warning(f"live probable: {e}")
         lp = {}
-    details_left = MAX_DETAILS
+    details_left = MAX_DETAILS if fetch_details else 0
     for m in items:
         fid = m.get('fixture_id')
         score = m.get('score')

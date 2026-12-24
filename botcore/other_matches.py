@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-Матчи на сегодня (МСК) вне лиг бота: список для кнопки «Другие лиги» во вкладке «Лайв».
+Матчи на сегодня (МСК) вне лиг бота: карточки идущих матчей во вкладке «Лайв» (live_cards)
+и список на весь день по кнопке «Другие лиги сегодня» (today).
 
 Только просмотр: в поиск, ставки и бумажные стратегии эти матчи не попадают.
-Один запрос /fixtures?date=... на все лиги, ответ живёт CACHE_SECONDS. Пока кто-то играет, ещё один
-/fixtures?live=all ради событий VAR: итого не больше 4 запросов в минуту при открытой вкладке.
+Запросы за одно обновление (не чаще раза в CACHE_SECONDS и только при открытой вкладке):
+/fixtures?date= на все лиги, /fixtures?live=all ради VAR, /fixtures?ids= (события и статистика,
+по 20 матчей) и /odds/live (лайв-кэфы всех матчей).
 
 Есть ли VAR в лиге, API не сообщает, поэтому смотрим последние LEAGUE_LAST сыгранных матчей: было ли
 хоть одно событие VAR. Проверка идёт в фоне (3 запроса на лигу) и хранится LEAGUE_TTL_DAYS дней.
@@ -12,12 +14,13 @@
 import json
 import os
 import time
+from datetime import datetime
 from threading import Lock, Thread
 
 from botcore import week_matches
 from botcore.common import DATA_DIR, logger
 
-CACHE_SECONDS = 30
+CACHE_SECONDS = 20
 DETAILS_TTL = 25            # секунд: события открытого матча
 LEAGUE_LAST = 40
 LEAGUE_TTL_DAYS = 14
@@ -26,7 +29,9 @@ OFF = ('PST', 'CANC', 'ABD')
 
 _cache = {}                 # {'date', 'at', 'rows'}
 _var = {}                   # fixture_id -> события VAR (живут до смены дня: в live=all матч пропадает после финала)
+_live_cache = {}            # {'at', 'cards'}
 _lock = Lock()
+_live_lock = Lock()
 _scan_lock = Lock()
 _path = None
 
@@ -130,6 +135,7 @@ def _row(f):
             'status': st.get('short'), 'minute': st.get('elapsed'), 'extra': st.get('extra'),
             'home': (tm.get('home') or {}).get('name') or '?', 'away': (tm.get('away') or {}).get('name') or '?',
             'home_goals': goals.get('home'), 'away_goals': goals.get('away'),
+            'home_id': (tm.get('home') or {}).get('id'), 'away_id': (tm.get('away') or {}).get('id'),
             'league_id': lg.get('id'), 'league': lg.get('name') or '', 'country': lg.get('country') or '',
             'country_code': code}
 
@@ -169,6 +175,68 @@ def today(request=None, now_ts=None, scan=True):
     return {'date': date, 'matches': out, 'var_checking': bool(stale)}
 
 
+def _card(row, league_var=None):
+    """Строка списка -> карточка в формате /api/live."""
+    has_score = row['home_goals'] is not None and row['away_goals'] is not None
+    kick = datetime.fromtimestamp(row['ts'], week_matches.MSK) if row['ts'] else None
+    return {**row, 'other': True, 'is_live': row['state'] == 'live', 'is_final': row['state'] == 'final',
+            'score': f"{row['home_goals']}:{row['away_goals']}" if has_score else None,
+            'match_time': kick.strftime('%d.%m.%Y %H:%M') if kick else '',
+            'best_bet': {}, 'league_var': league_var}
+
+
+def live_odds_view(odds, goals):
+    """Разобранная лайв-линия -> {'x12', 'total', 'h1'}: 1X2 и тоталы «голов сейчас + 0.5». None — кэфов нет."""
+    line = '%.1f' % (goals + 0.5)
+    out = {'x12': (odds or {}).get('1x2') or None, 'line': line,
+           'total': ((odds or {}).get('ou') or {}).get(line), 'h1': ((odds or {}).get('ou1h') or {}).get(line)}
+    return out if out['x12'] or out['total'] or out['h1'] else None
+
+
+def _fill_live(cards, request):
+    """События, статистика и лайв-кэфы для идущих матчей."""
+    from botcore import live_extras
+    from botcore.ht_stats import _parse_live_odds
+    from botcore.live_probable import _live_odds_map
+    ids = [str(c['fixture_id']) for c in cards]
+    for i in range(0, len(ids), 20):
+        live_extras.prime_details(((request('/fixtures', {'ids': '-'.join(ids[i:i + 20])}) or {}).get('response')))
+    odds = _live_odds_map(request, _parse_live_odds) if cards else {}
+    for c in cards:
+        if c['score']:
+            c['live_odds'] = live_odds_view(odds.get(str(c['fixture_id'])), c['home_goals'] + c['away_goals'])
+        d = (live_extras._details_cache.get(c['fixture_id']) or (0, None))[1]
+        if d:
+            c['stats'], c['events'] = d['stats'], d['events']
+
+
+def live_cards(request=None, now_ts=None, scan=True):
+    """Идущие матчи других лиг карточками как в «Лайве»: сначала с отменой гола, потом лиги с VAR.
+    -> {'matches', 'var_checking'}; None — API не ответил."""
+    from botcore import live_extras
+    if request is None:
+        from botcore.football_api import football_api
+        request = football_api._make_request
+    now_ts = time.time() if now_ts is None else now_ts
+    with _live_lock:
+        if _live_cache and now_ts - _live_cache['at'] < CACHE_SECONDS:
+            return _live_cache['res']
+        day = today(request, now_ts, scan)
+        if day is None:
+            return None
+        cards = [_card(r, r['league_var']) for r in day['matches'] if r['state'] == 'live']
+        _fill_live(cards, request)
+        live_extras.enrich_live(cards, request, fetch_details=False)
+
+        def rank(c):
+            cancels = [e for e in c.get('events') or [] if e['kind'] == 'var']
+            return (0 if cancels else 1 if c['league_var'] else 2, c['ts'] or 0, c['fixture_id'])
+        cards.sort(key=rank)
+        res = {'matches': cards, 'var_checking': day['var_checking']}
+        _live_cache.update(at=now_ts, res=res)
+        return res
+
+
 def match_card(fixture_id, request=None):
     """Матч из сегодняшнего списка в формате карточки /api/live. None — такого матча в списке нет."""
     from botcore import live_extras
@@ -176,12 +244,12 @@ def match_card(fixture_id, request=None):
         row = next((r for r in _cache.get('rows') or [] if r['fixture_id'] == fixture_id), None)
     if row is None:
         return None
-    has_score = row['home_goals'] is not None and row['away_goals'] is not None
-    m = {**row, 'is_live': row['state'] == 'live', 'is_final': row['state'] == 'final',
-         'score': f"{row['home_goals']}:{row['away_goals']}" if has_score else None}
+    m = _card(row)
     if m['is_live'] or m['is_final']:
         d = live_extras.live_details(fixture_id, request, ttl=DETAILS_TTL)
         if d:
             m['stats'], m['events'] = d['stats'], d['events']
     live_extras.enrich_live([m], request)
+    m['live_odds'] = next((c.get('live_odds') for c in (_live_cache.get('res') or {}).get('matches') or []
+                           if c['fixture_id'] == fixture_id), None)
     return m

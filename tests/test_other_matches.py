@@ -2,6 +2,7 @@
 """«Другие лиги сегодня»: отбор матчей вне лиг бота, кэш, ошибки API. Без сети."""
 import pytest
 
+from botcore import ht_stats  # noqa: F401  регистрирует маршруты до первого запроса
 from botcore import live_extras
 from botcore import other_matches as om
 from botcore.common import app
@@ -14,10 +15,12 @@ def clean(tmp_path, monkeypatch):
     monkeypatch.setattr(om, 'Thread', lambda **k: type('T', (), {'start': lambda self: None})())
     om._cache.clear()
     om._var.clear()
+    om._live_cache.clear()
     live_extras._details_cache.clear()
     yield
     om._cache.clear()
     om._var.clear()
+    om._live_cache.clear()
     om.set_path(None)
 
 
@@ -114,3 +117,44 @@ def test_match_card_like_live(monkeypatch):
                                                                         ('var_other', 'away', 'гол засчитан')]
     assert m['is_live'] and m['score'] == '1:0' and m['my_bets'][0]['status']['state'] == 'passing'
     assert om.match_card(999, req) is None
+
+
+def test_live_cards_have_events_stats_and_live_odds(monkeypatch):
+    monkeypatch.setattr(live_extras, 'my_bets_by_fixture', lambda f: {})
+    monkeypatch.setattr(live_extras, 'late85_flags', lambda f: {})
+    om.scan_leagues([206], lambda e, p: {'response': [fx(9, 206)]} if 'league' in p else {'response': [{'events': [var_ev('x')]}]})
+    a, b, c = fx(1, 667, 1000, '1H', 20, (0, 1)), fx(2, 206, 2000, '1H', 10, (0, 0)), fx(3, 667, 3000, 'HT', 45, (1, 0))
+    c['teams']['home']['id'] = 1
+    c['events'] = [var_ev('Goal cancelled')]
+    calls = []
+
+    def req(endpoint, params):
+        calls.append((endpoint, params))
+        if endpoint == '/odds/live':
+            return {'response': [{'fixture': {'id': 1}, 'odds': [
+                {'name': 'Fulltime Result', 'values': [{'value': 'Home', 'odd': '5'}, {'value': 'Draw', 'odd': '3.5'},
+                                                       {'value': 'Away', 'odd': '1.6'}]},
+                {'name': 'Over/Under Line (1st Half)', 'values': [{'value': 'Over', 'handicap': '1.5', 'odd': '2.1'},
+                                                                  {'value': 'Under', 'handicap': '1.5', 'odd': '1.7'}]}]}]}
+        if params.get('ids') or params.get('live'):
+            return {'response': [a, b, c]}
+        return {'response': [a, b, c, fx(4, 206)]}
+    r = om.live_cards(req, now_ts=100)['matches']
+    assert [m['fixture_id'] for m in r] == [3, 2, 1]             # отмена гола, лига с VAR, остальные
+    assert r[0]['events'][0]['kind'] == 'var' and r[0]['score'] == '1:0' and r[0]['live_odds'] is None
+    assert r[2]['live_odds'] == {'x12': {'1': 5.0, 'X': 3.5, '2': 1.6}, 'line': '1.5', 'total': None,
+                                 'h1': {'over': 2.1, 'under': 1.7}}
+    n = len(calls)
+    assert n == 4                                                # на каждый матч отдельно не ходим
+    om.live_cards(req, now_ts=110)
+    assert len(calls) == n
+
+
+def test_prematch_odds_hidden_after_kickoff(monkeypatch):
+    from botcore import app_extra, app_tools
+    app_tools._ODDS_CACHE.clear()
+    book = {'all_bookmakers': {'Bet365': {'home_odds': 3.7}}}
+    assert app_extra.best_odds_for_fixture(1, lambda f: {**book, 'kickoff_ts': 1000}) == {
+        'selections': [], 'bookmakers': 0, 'started': True}
+    assert 'started' not in app_extra.best_odds_for_fixture(2, lambda f: {**book, 'kickoff_ts': 9e9})
+    app_tools._ODDS_CACHE.clear()
