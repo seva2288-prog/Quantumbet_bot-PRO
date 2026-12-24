@@ -106,6 +106,8 @@ class Config:
     # VAR_PUSH_ENABLED: сообщение админу в Telegram о каждой отмене гола (оба тайма).
     VAR_BETS_ENABLED = os.getenv("VAR_BETS_ENABLED", "true").lower() in ("1", "true", "yes")
     VAR_PUSH_ENABLED = os.getenv("VAR_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
+    # Сообщение админу о красной карточке в 1-м тайме, все лайв-матчи
+    RED_PUSH_ENABLED = os.getenv("RED_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
     VAR_CHECK_SECONDS = int(os.getenv("VAR_CHECK_SECONDS", os.getenv("VAR_ALERT_SECONDS", "30")))
     MARKET_MAX_PICKS = int(os.getenv("MARKET_MAX_PICKS", "10"))
     MARKET_MIN_EDGE = float(os.getenv("MARKET_MIN_EDGE", "2"))    # %, минимальный перевес

@@ -8,6 +8,7 @@
 
 Уведомление админу уходит по каждой отмене гола в любом матче и любом тайме (VAR_PUSH_ENABLED),
 раньше запроса кэфов, чтобы не терять время. Ставки пишутся только по 1-му тайму.
+Так же приходит уведомление о красной карточке в 1-м тайме (RED_PUSH_ENABLED), ставок по ней нет.
 
 Что делает задача (каждые VAR_CHECK_SECONDS секунд, один запрос /fixtures?live=all — все матчи):
   1. находит отмену гола: только событие VAR («Goal cancelled», «Goal Disallowed - ...»).
@@ -160,32 +161,75 @@ def _push(bet):
                                f"({bet['minute']}')\n{lbl} {bet['line']} @ {o}")
 
 
+def is_red_card(ev):
+    """Прямая красная или вторая жёлтая."""
+    det = (ev.get('detail') or '').lower()
+    return (ev.get('type') or '').lower() == 'card' and ('red' in det or 'second yellow' in det)
+
+
+def _minute(ev):
+    t = ev.get('time') or {}
+    return f"{t.get('elapsed') or '?'}{'+%s' % t['extra'] if t.get('extra') else ''}'"
+
+
+def _match_lines(f, score, was=''):
+    """Строки матча для уведомлений: команды и счёт с текущей минутой."""
+    teams, st = f.get('teams') or {}, (f.get('fixture') or {}).get('status') or {}
+    now_min = 'перерыв' if st.get('short') == 'HT' else f"{st.get('elapsed') or '?'}'"
+    return [f"{(teams.get('home') or {}).get('name')} – {(teams.get('away') or {}).get('name')}",
+            f"Счёт {score[0]}:{score[1]}{was}, сейчас {now_min}"]
+
+
+def _league_line(f):
+    lg = f.get('league') or {}
+    return ', '.join(x for x in (lg.get('country'), lg.get('name')) if x)
+
+
+def red_text(f, ev, score):
+    """Текст уведомления о красной карточке."""
+    who = ', '.join(x for x in ((ev.get('team') or {}).get('name'), (ev.get('player') or {}).get('name')) if x)
+    second = 'second yellow' in (ev.get('detail') or '').lower()
+    return '\n'.join(['🟥 Красная карточка в 1-м тайме' + (' (вторая жёлтая)' if second else ''),
+                      *_match_lines(f, score), f"Удалён: {who or 'команда не указана'}, {_minute(ev)}", _league_line(f)])
+
+
 def push_text(f, ev, prev, score):
     """Текст уведомления об отмене гола."""
-    teams, lg = f.get('teams') or {}, f.get('league') or {}
-    st = (f.get('fixture') or {}).get('status') or {}
-    t = ev.get('time') or {}
-    minute = f"{t.get('elapsed') or '?'}{'+%s' % t['extra'] if t.get('extra') else ''}'"
-    now_min = 'перерыв' if st.get('short') == 'HT' else f"{st.get('elapsed') or '?'}'"
     was = f" (было {prev[0]}:{prev[1]})" if prev and list(prev) != list(score) else ''
     why = detail_ru(ev.get('detail'))
     lines = ['🚫 VAR: гол отменён' + (f' ({why})' if why != 'гол отменён' else ''),
-             f"{(teams.get('home') or {}).get('name')} – {(teams.get('away') or {}).get('name')}",
-             f"Счёт {score[0]}:{score[1]}{was}, сейчас {now_min}"]
+             *_match_lines(f, score, was)]
     team = (ev.get('team') or {}).get('name')
     if team:
-        lines.append(f"Гол команды {team}, {minute}")
-    lines.append(', '.join(x for x in (lg.get('country'), lg.get('name')) if x))
+        lines.append(f"Гол команды {team}, {_minute(ev)}")
+    lines.append(_league_line(f))
     return '\n'.join(lines)
 
 
-def _queue_push(rec, f, ev, prev, score):
-    """Ставит уведомление в очередь матча. API иногда правит минуту или причину той же отмены:
-    вторая отмена той же команды в пределах 2 минут — это она же."""
+def _queue_push(rec, ev, text, kind='var', done=False):
+    """Ставит уведомление в очередь матча. API иногда правит минуту, причину или игрока того же события:
+    второе такое же событие той же команды в пределах 2 минут — это оно же (красные двух разных игроков — разные).
+    done=True — только запомнить, не отправлять."""
     el, team = (ev.get('time') or {}).get('elapsed') or 0, (ev.get('team') or {}).get('id')
-    if any(p['team'] == team and abs(p['el'] - el) <= 2 for p in rec.setdefault('push', [])):
+    player = (ev.get('player') or {}).get('id') if kind == 'red' else None
+    for p in rec.setdefault('push', []):
+        same = p.get('kind', 'var') == kind and p['team'] == team and abs(p['el'] - el) <= 2
+        if same and (not player or not p.get('player') or p['player'] == player):
+            p['player'] = p.get('player') or player
+            return
+    rec['push'].append({'kind': kind, 'el': el, 'team': team, 'player': player, 'text': text, 'tries': 0, 'ok': done})
+
+
+def _queue_reds(rec, f, events, score, el, short):
+    """Красные 1-го тайма. Старые карточки у впервые проверяемого матча (после деплоя) только запоминаем."""
+    first = not rec.get('red_on')
+    rec['red_on'] = True
+    if short not in ('1H', 'HT'):
         return
-    rec['push'].append({'el': el, 'team': team, 'text': push_text(f, ev, prev, score), 'tries': 0, 'ok': False})
+    for ev in events or []:
+        ev_min = (ev.get('time') or {}).get('elapsed') or 0
+        if is_red_card(ev) and ev_min <= 45:
+            _queue_push(rec, ev, red_text(f, ev, score), 'red', done=first and el - ev_min > FRESH_MINUTES)
 
 
 def _send_pushes(rec):
@@ -197,7 +241,7 @@ def _send_pushes(rec):
         try:
             p['ok'] = bool(app_tools.notify_admin_plain(p['text']))
         except Exception as e:
-            logger.warning(f"var push: {e}")
+            logger.warning(f"live push: {e}")
 
 
 def _new_bet(f, ev, prev, score, el, now):
@@ -248,6 +292,7 @@ def var_bets_job(request=None, parse_live=None, now=None):
     from app.config import Config
     from botcore import strategy_auto
     push_on = getattr(Config, 'VAR_PUSH_ENABLED', True)
+    red_on = getattr(Config, 'RED_PUSH_ENABLED', True)
     now = now or datetime.utcnow()
     data = _load()
     live_state, bets = data['live'], data['bets']
@@ -318,8 +363,10 @@ def var_bets_job(request=None, parse_live=None, now=None):
 
         if push_on:
             for ev, p in found:
-                _queue_push(rec, f, ev, p, score)
-            _send_pushes(rec)
+                _queue_push(rec, ev, push_text(f, ev, p, score))
+        if red_on:
+            _queue_reds(rec, f, events, score, el, short)
+        _send_pushes(rec)
 
         for ev, p in found:
             if short != '1H':
