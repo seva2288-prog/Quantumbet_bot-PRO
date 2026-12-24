@@ -37,6 +37,7 @@ from app.llm import (
 )
 
 
+from botcore import week_matches
 from botcore.common import *  # noqa: F401,F403
 from botcore.football_api import *  # noqa: F401,F403
 from botcore.autobet import *  # noqa: F401,F403
@@ -878,13 +879,20 @@ def api_bot_health():
                 pass
         disk_ok = os.path.abspath(DATA_DIR) != os.path.abspath('.')
         quota = getattr(football_api, 'quota', None) or {}
-        warnings = []
+        warnings, note = [], ''
         paused = bot_paused()
         if paused:
             pass          # на паузе предупреждения про снимки не нужны
+        elif minutes_ago is not None and minutes_ago <= interval * 2 + 10:
+            pass
+        elif week_matches.has_upcoming(_lm_league_ids(), _lm_dates()) is False:
+            # снимать нечего: в лигах Line Movement сегодня и завтра матчей не осталось
+            nxt = week_matches.next_match_day(_lm_league_ids())
+            note = ('Кэфы сейчас не снимаются: сегодня и завтра в лигах Line Movement нет предстоящих матчей'
+                    + (f', ближайшие {nxt[8:]}.{nxt[5:7]}' if nxt else ''))
         elif minutes_ago is None:
             warnings.append('Снимков за сутки нет')
-        elif minutes_ago > interval * 2 + 10:
+        else:
             warnings.append(f'Снимки не делались {minutes_ago} мин (интервал {interval} мин)')
         if not disk_ok:
             warnings.append('Диск Render не подключён: снимки пропадут при перезапуске')
@@ -896,7 +904,7 @@ def api_bot_health():
         if not getattr(football_api, 'api_key', None):
             warnings.append('FOOTBALL_API_KEY не задан')
         return jsonify({
-            'status': 'ok', 'ok': not warnings, 'paused': paused, 'warnings': warnings,
+            'status': 'ok', 'ok': not warnings, 'paused': paused, 'warnings': warnings, 'note': note,
             'last_snapshot': last, 'minutes_ago': minutes_ago, 'interval_min': interval,
             'snapshots_today': len(today_rows),
             'fixtures_today': len({r.get('fixture_id') for r in today_rows}),

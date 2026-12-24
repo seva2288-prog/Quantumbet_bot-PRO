@@ -341,127 +341,121 @@ def update_odds_for_matches(matches):
 # ============================================================
 # ПОИСК МАТЧЕЙ + ФАКТОРЫ (Без изменений)
 # ============================================================
-def get_matches_with_factors():
-    all_matches = []
+def get_matches_with_factors(quiet=False):
+    """
+    Матчи лиг бота на сегодня + SEARCH_DAYS_AHEAD дней с кэфами и факторами для стратегий.
+    m['_days_ahead'] = 0 — матчи ближайшего игрового дня (после 22:00 МСК это завтра), 1 и больше — дальние.
+    Дальние матчи без свежей линии не возвращаются: ставить по ним нельзя, а формы и травмы тратят запросы.
+    quiet=True — без служебных сообщений о ходе поиска (ночной запуск).
+    """
+    from botcore import odds_age, week_matches
     now_msk = datetime.now() + timedelta(hours=TIMEZONE_OFFSET)
-    if now_msk.hour >= 22:
-        today = (now_msk + timedelta(days=1)).strftime('%Y-%m-%d')
-        logger.info(f"🌙 Позднее время ({now_msk.strftime('%H:%M')} МСК) — ищем матчи на {today} (завтра)")
-    else:
-        today = now_msk.strftime('%Y-%m-%d')
-    all_leagues = list(set(Config.LEAGUES + getattr(Config, 'CUP_LEAGUES', [])))
-    total_leagues = len(all_leagues)
-    logger.info(f"🔍 Поиск: {today}, лиг: {total_leagues}")
-    send_telegram(
-        f"🔎 <b>СТАРТ ПОИСКА</b>\n"
-        f"📅 {today}\n📊 Лиг: {total_leagues}\n⏱️ 5-10 минут"
-    )
+    days = week_matches.dates(now=now_msk)
+    near = (now_msk + timedelta(days=1)).strftime('%Y-%m-%d') if now_msk.hour >= 22 else days[0]
+    period = days[0] if len(days) == 1 else f"{days[0]} — {days[-1]}"
+    notify = (lambda text: None) if quiet else send_telegram
+    logger.info(f"🔍 Поиск: {period}")
+    notify(f"🔎 <b>СТАРТ ПОИСКА</b>\n📅 {period}\n⏱️ 1-10 минут")
     start_time = time.time()
-    processed = 0
-    found_total = 0
-    progress_step = 25
-    seen_fixtures = set()
+    search_leagues = set(Config.LEAGUES) | set(getattr(Config, 'CUP_LEAGUES', []))
 
-    for league_id in all_leagues:
+    upcoming, seen = [], set()
+    for day in days:
+        for m in week_matches.day_fixtures(day, days[0]) or []:
+            fixture = m.get('fixture') or {}
+            fid = fixture.get('id')
+            league_id = (m.get('league') or {}).get('id')
+            if not fid or fid in seen or league_id not in search_leagues:
+                continue
+            if (fixture.get('status') or {}).get('short') != 'NS' or (fixture.get('timestamp') or 0) <= time.time():
+                continue
+            seen.add(fid)
+            upcoming.append((day, league_id, m))
+    try:
+        week_matches.sync_kickoffs([m for _, _, m in upcoming])
+    except Exception as e:
+        logger.error(f"Переносы матчей: {e}")
+
+    all_matches, waiting = [], 0
+    for idx, (day, league_id, src) in enumerate(upcoming, 1):
         try:
-            matches = football_api.get_matches(league_id, today)
-            league_name = Config.LEAGUE_NAMES.get(league_id, str(league_id))
-            processed += 1
+            fixture, teams = src['fixture'], src.get('teams') or {}
+            fid = fixture['id']
+            hid = (teams.get('home') or {}).get('id')
+            aid = (teams.get('away') or {}).get('id')
+            if not hid or not aid:
+                continue
+            # /odds понимает дату по UTC, а день матча у нас по МСК
+            utc_day = datetime.fromtimestamp(fixture['timestamp'], timezone.utc).strftime('%Y-%m-%d')
+            # пакет на лигу и день берём один раз за поиск: кэш клиента живёт всего минуту
+            odds = _league_odds(league_id, utc_day, start_time).get(fid)
+            far = day > near
+            if far and (not odds or odds_age.is_stale(odds)):
+                waiting += 1
+                continue
 
-            batch_odds = {}
-            batch_preds = {}
-            if matches:
+            m = {**src, 'league': {**(src.get('league') or {}),
+                                   'name': Config.LEAGUE_NAMES.get(league_id, str(league_id))}}
+            m['_days_ahead'] = max(0, (datetime.strptime(day, '%Y-%m-%d') - datetime.strptime(near, '%Y-%m-%d')).days)
+            if odds:
+                m['_preloaded_odds'] = odds
+            # Прогнозы API-Football пакетом по лиге не отдаёт (/predictions принимает
+            # только fixture) — стратегии берут их по матчу через get_predictions().
+            m['factors'] = {
+                'home_form': football_api.get_form(hid),
+                'away_form': football_api.get_form(aid),
+                'home_injuries_list': football_api.get_injuries(hid),
+                'away_injuries_list': football_api.get_injuries(aid),
+                'home_id': hid, 'away_id': aid,
+                'referee': fixture.get('referee'),
+            }
+
+            weather = None
+            if not far:
+                # Режим наблюдения Poisson: только запись прогноза, на ставки не влияет
                 try:
-                    batch_odds = football_api.get_odds_batch_for_league(league_id, today)
+                    from botcore.poisson_shadow import shadow_log_fixture
+                    shadow_log_fixture(fid, teams['home'].get('name'), teams['away'].get('name'),
+                                       m['league']['name'], parse_match_time_to_msk(fixture.get('date', '')), hid, aid)
                 except Exception as e:
-                    logger.debug(f"batch odds {league_id}: {e}")
-                # Прогнозы API-Football пакетом по лиге не отдаёт (/predictions принимает
-                # только fixture) — стратегии берут их по матчу через get_predictions().
-
-            if matches:
-                new_matches = 0
-                for m in matches:
-                    if not isinstance(m, dict): continue
-                    fixture = m.get('fixture')
-                    if not fixture or not isinstance(fixture, dict): continue
-                    if fixture.get('status', {}).get('short') != 'NS': continue
-                    mid = fixture.get('id')
-                    if not mid or mid in seen_fixtures: continue
-                    seen_fixtures.add(mid)
-                    teams = m.get('teams', {})
-                    hid = teams.get('home', {}).get('id')
-                    aid = teams.get('away', {}).get('id')
-                    if not hid or not aid: continue
-
-                    m['factors'] = {
-                        'home_form': football_api.get_form(hid),
-                        'away_form': football_api.get_form(aid),
-                        'home_injuries_list': football_api.get_injuries(hid),
-                        'away_injuries_list': football_api.get_injuries(aid),
-                        'home_id': hid, 'away_id': aid,
-                        'referee': fixture.get('referee'),
-                    }
-
-                    # Режим наблюдения Poisson: только запись прогноза, на ставки не влияет
-                    try:
-                        from botcore.poisson_shadow import shadow_log_fixture
-                        _dt = fixture.get('date') or ''
-                        _mt = ''
-                        try:
-                            from datetime import datetime as _dtm, timezone as _tz, timedelta as _td
-                            _mt = (_dtm.fromisoformat(_dt.replace('Z', '+00:00'))
-                                   .astimezone(_tz(_td(hours=3)))).strftime('%d.%m.%Y %H:%M')
-                        except Exception:
-                            pass
-                        shadow_log_fixture(
-                            mid, teams.get('home', {}).get('name'), teams.get('away', {}).get('name'),
-                            (m.get('league') or {}).get('name'), _mt, hid, aid)
-                    except Exception as _e:
-                        logger.debug(f"poisson shadow hook: {_e}")
-
-                    weather = None
-                    venue = fixture.get('venue', {})
-                    city = venue.get('city') if isinstance(venue, dict) else None
-                    if city and Config.WEATHER_ENABLED:
-                        weather = get_weather_for_city_enhanced(city)
-                    m['weather'] = weather
-                    if weather:
-                        m['weather_reason'] = (f"🌤️ {weather['desc']}, {weather['temp']}°C, "
-                                                f"ветер {weather['wind']} м/с, "
-                                                f"дождь {weather['rain']} мм")
-                    else:
-                        m['weather_reason'] = "🌤️ Нет данных"
-
-                    if mid in batch_odds:
-                        m['_preloaded_odds'] = batch_odds[mid]
-                    if mid in batch_preds:
-                        m['_preloaded_preds'] = batch_preds[mid]
-
-                    ld = m.get('league', {})
-                    if isinstance(ld, dict):
-                        ld['name'] = league_name
-                    all_matches.append(m)
-                    new_matches += 1
-                if new_matches > 0:
-                    found_total += new_matches
-
-            if processed % progress_step == 0:
-                elapsed = (time.time() - start_time) / 60
-                remaining = total_leagues - processed
-                eta = (elapsed / processed) * remaining if processed > 0 else 0
-                send_telegram(f"💓 <b>HEARTBEAT</b> | {processed}/{total_leagues}\n"
-                              f"🎯 Матчей: {found_total}\n⏱️ Осталось: ~{eta:.1f} мин")
+                    logger.debug(f"poisson shadow hook: {e}")
+                # погода у источника текущая, а не прогноз: для дальних матчей она ничего не значит
+                venue = fixture.get('venue')
+                city = venue.get('city') if isinstance(venue, dict) else None
+                if city and Config.WEATHER_ENABLED:
+                    weather = get_weather_for_city_enhanced(city)
+            m['weather'] = weather
+            m['weather_reason'] = (f"🌤️ {weather['desc']}, {weather['temp']}°C, ветер {weather['wind']} м/с, "
+                                   f"дождь {weather['rain']} мм") if weather else "🌤️ Нет данных"
+            all_matches.append(m)
+            if idx % 50 == 0:
+                notify(f"💓 <b>HEARTBEAT</b> | {idx}/{len(upcoming)} матчей")
         except Exception as e:
-            logger.error(f"❌ {league_id}: {e}")
-        time.sleep(0.01)
+            logger.error(f"❌ Поиск, матч {(src.get('fixture') or {}).get('id')}: {e}")
 
-    elapsed_total = (time.time() - start_time) / 60
-    send_telegram(f"✅ <b>ПОИСК ЗАВЕРШЁН</b>\n"
-                  f"📊 Лиг: {processed}/{total_leagues}\n"
-                  f"🎯 Матчей: {found_total}\n"
-                  f"⏱️ {elapsed_total:.1f} мин")
-    logger.info(f"📊 Найдено матчей: {len(all_matches)}")
+    week_matches.last_search.update(total=len(upcoming), waiting=waiting)
+    elapsed = (time.time() - start_time) / 60
+    notify(f"✅ <b>ПОИСК ЗАВЕРШЁН</b>\n📅 {period}\n🎯 Матчей впереди: {len(upcoming)}\n"
+           f"🕒 Дальние, ждут свежих кэфов: {waiting}\n⏱️ {elapsed:.1f} мин")
+    logger.info(f"📊 Матчей впереди: {len(upcoming)}, в анализ: {len(all_matches)}, ждут кэфов: {waiting}")
     return all_matches
+
+
+_search_odds = {'run': None, 'odds': {}}
+
+
+def _league_odds(league_id, utc_day, run):
+    """Кэфы лиги на день (UTC), один запрос на пару за поиск run. -> {fixture_id: odds}"""
+    if _search_odds['run'] != run:
+        _search_odds.update(run=run, odds={})
+    key = (league_id, utc_day)
+    if key not in _search_odds['odds']:
+        try:
+            _search_odds['odds'][key] = football_api.get_odds_batch_for_league(league_id, utc_day) or {}
+        except Exception as e:
+            logger.debug(f"batch odds {league_id}: {e}")
+            _search_odds['odds'][key] = {}
+    return _search_odds['odds'][key]
 
 
 # ============================================================

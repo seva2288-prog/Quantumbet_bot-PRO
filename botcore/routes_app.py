@@ -3,13 +3,13 @@
 Все под /api/ — закрыты X-Admin-Token (botcore.common._require_admin_token)."""
 from flask import jsonify, request
 
-from botcore import app_tools
+from botcore import app_tools, week_matches
 from botcore.common import app, logger
 
 __all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
            'api_reviews', 'api_late85_signals', 'api_line_history', 'api_line_alerts', 'api_lineups',
            'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets',
-           'api_strategies']
+           'api_strategies', 'api_week_matches']
 
 
 def _int_arg(name, default, lo, hi):
@@ -17,6 +17,17 @@ def _int_arg(name, default, lo, hi):
         return max(lo, min(int(request.args.get(name, default)), hi))
     except (TypeError, ValueError):
         return default
+
+
+@app.route('/api/week_matches', methods=['GET'])
+def api_week_matches():
+    """Матчи лиг бота по дням: back прошедших дней + сегодня + days вперёд (лента дат в приложении)."""
+    try:
+        return jsonify({'status': 'ok', **week_matches.week_view(back=_int_arg('back', 0, 0, 7),
+                                                                 ahead=_int_arg('days', 7, 0, 7))})
+    except Exception as e:
+        logger.exception(f"week_matches: {e}")
+        return jsonify({'status': 'error', 'error': str(e), 'dates': [], 'matches': []}), 500
 
 
 @app.route('/api/odds_check/fixtures', methods=['GET'])

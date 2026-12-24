@@ -3,11 +3,12 @@
 from apscheduler.triggers.cron import CronTrigger
 
 from app.config import Config
-from botcore import paper, routes_search
+from botcore import paper, routes_data, routes_search
 
 
 def test_auto_search_runs_full_search(monkeypatch):
     calls = []
+    monkeypatch.setattr(routes_data, '_quiet_now', lambda: False)
     monkeypatch.setattr(routes_search, 'get_matches_with_factors', lambda: [{'m': 1}, {'m': 2}])
     monkeypatch.setattr(routes_search, 'find_top_matches_with_tm25',
                         lambda ms: calls.append(ms) or [{'source': 'value'}])
@@ -16,6 +17,18 @@ def test_auto_search_runs_full_search(monkeypatch):
     assert routes_search.auto_search_job() == 1
     assert calls == [[{'m': 1}, {'m': 2}]]
     assert routes_search.search_running is False
+
+
+def test_night_search_is_silent_without_signals(monkeypatch):
+    sent, quiet = [], []
+    monkeypatch.setattr(routes_data, '_quiet_now', lambda: True)
+    monkeypatch.setattr(routes_search, 'get_matches_with_factors', lambda quiet=False, q=quiet: q.append(quiet) or [{}])
+    monkeypatch.setattr(routes_search, 'send_telegram', sent.append)
+    monkeypatch.setattr(routes_search, 'search_running', False)
+    monkeypatch.setattr(routes_search, 'find_top_matches_with_tm25', lambda ms: [])
+    assert routes_search.auto_search_job() == 0 and sent == [] and quiet == [True]
+    monkeypatch.setattr(routes_search, 'find_top_matches_with_tm25', lambda ms: [{}])
+    assert routes_search.auto_search_job() == 1 and len(sent) == 1
 
 
 def test_auto_search_skips_when_busy(monkeypatch):
@@ -28,6 +41,7 @@ def test_auto_search_skips_when_busy(monkeypatch):
 def test_auto_search_releases_lock_on_error(monkeypatch):
     def boom():
         raise RuntimeError('api down')
+    monkeypatch.setattr(routes_data, '_quiet_now', lambda: False)
     monkeypatch.setattr(routes_search, 'get_matches_with_factors', boom)
     monkeypatch.setattr(routes_search, 'search_running', False)
     try:

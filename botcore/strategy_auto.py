@@ -179,7 +179,7 @@ def split_picks(picks):
         m = mode_of_source(src)
         if m == 'real':
             out.append(p)
-        elif m == 'paper':
+        elif m == 'paper' and not recorded(p.get('fixture_id'), src):     # одна запись на матч
             clv_tracker.record_pick(p, source='paper_' + base_source(src))
     return out
 
