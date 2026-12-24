@@ -43,6 +43,15 @@ function toggleOtherMatches() {
     if (omOpen) { renderOtherMatches(); loadOtherMatches(); }
 }
 
+// «Лайв» всегда открывается карточками. iOS не перезапускает приложение, а сворачивает его,
+// поэтому открытый список на весь день закрываем при сворачивании и при входе на вкладку.
+function closeOtherMatches() {
+    if (!omOpen) return;
+    toggleOtherMatches();
+    if (currentPage === 'live') window.scrollTo(0, 0);
+}
+document.addEventListener('visibilitychange', closeOtherMatches);
+
 async function loadOtherMatches() {
     let d;
     try { d = await apiJson('/api/other_matches?t=' + Date.now()); } catch (e) { d = { error: 'Нет связи с сервером' }; }

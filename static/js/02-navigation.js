@@ -30,6 +30,7 @@ function switchPage(page) {
     }
 
     currentPage = page;
+    if (page === 'live' && typeof closeOtherMatches === 'function') closeOtherMatches();
     document.body.classList.toggle('on-dashboard', page === 'dashboard');
     haptic(6);
 
