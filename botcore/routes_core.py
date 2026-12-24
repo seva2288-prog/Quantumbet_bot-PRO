@@ -21,7 +21,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 from threading import Lock, RLock, Thread
 from collections import defaultdict
-from flask import Flask, request, jsonify, send_from_directory, render_template
+from flask import Flask, request, jsonify, send_from_directory, render_template, Response
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.config import Config
@@ -206,6 +206,8 @@ def health():
 @app.route('/', methods=['GET'])
 def index():
     try:
-        return render_template('index.html')
+        html = render_template('index.html')
+        # по этой метке приложение на телефоне узнаёт, что вышла новая версия (reloadIfNewVersion)
+        return Response(html, mimetype='text/html', headers={'X-App-Version': hashlib.md5(html.encode()).hexdigest()[:12]})
     except Exception:
         return f"🤖 Quantum Bet Bot PRO | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"

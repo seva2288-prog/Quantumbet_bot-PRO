@@ -469,6 +469,36 @@ function registerPWA() {
     });
 }
 
+// iOS держит свёрнутое приложение в памяти неделями, и оно остаётся на старой версии.
+// При возврате сверяем версию страницы с сервером и, если она новая, перезагружаемся на той же вкладке.
+let appVersion = null;
+
+async function fetchAppVersion() {
+    try {
+        const r = await fetch('/', { method: 'HEAD', cache: 'no-store' });     // HEAD идёт мимо кэша service worker
+        return r.ok ? r.headers.get('X-App-Version') : null;
+    } catch (e) { return null; }
+}
+
+async function reloadIfNewVersion() {
+    if (document.visibilityState !== 'visible') return;
+    const v = await fetchAppVersion();
+    if (!v) return;
+    if (!appVersion) { appVersion = v; return; }
+    const busy = document.querySelector('.modal-overlay.active') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+    if (v === appVersion || busy) return;
+    try { sessionStorage.setItem('qb_reload_page', currentPage); } catch (e) {}
+    location.reload();
+}
+
+function initVersionCheck() {
+    let page = null;
+    try { page = sessionStorage.getItem('qb_reload_page'); sessionStorage.removeItem('qb_reload_page'); } catch (e) {}
+    if (page && page !== currentPage) switchPage(page);
+    reloadIfNewVersion();
+    document.addEventListener('visibilitychange', reloadIfNewVersion);
+}
+
 function showInstallBanner() {
     if (document.getElementById('pwa-install-banner')) return;
     const banner = document.createElement('div');

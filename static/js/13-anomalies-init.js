@@ -243,6 +243,7 @@ window.addEventListener('load', async () => {
     autoImportInterval = setInterval(autoImportX2FromLogs, AUTO_IMPORT_MS);
     setTimeout(autoImportX2FromLogs, 5000);
     registerPWA();
+    initVersionCheck();
 
     try {
         const resp = await fetch(API_BASE + '/api/live?t=' + Date.now());
