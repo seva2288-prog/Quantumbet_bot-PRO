@@ -133,16 +133,16 @@ function liveTimelineHtml(m) {
     });
     const icon = e => {
         if (e.kind === 'red') return '<span class="tl-red"></span>';
-        if (e.kind === 'var') return '<span class="tl-var">VAR</span>';
+        if (e.kind === 'var' || e.kind === 'var_other') return '<span class="tl-var">VAR</span>';
         if (e.kind === 'missed_penalty') return '<span class="tl-miss">✕</span>';
         return '<span class="tl-goal">⚽</span>';
     };
     const what = {goal: 'Гол', penalty: 'Гол с пенальти', own_goal: 'Автогол', missed_penalty: 'Пенальти мимо',
-                  red: 'Удаление', var: 'VAR'};
+                  red: 'Удаление', var: 'VAR', var_other: 'VAR'};
     const marks = evs.map(e => {
         const team = e.side === 'home' ? m.home : m.away;
-        const tip = `${e.minute}' ${what[e.kind] || ''}${e.cancelled ? ' (отменён VAR)' : ''}: ${e.player || ''} (${team || ''})${e.kind === 'var' && e.detail ? ' — ' + e.detail : ''}`;
-        return `<span class="tl-mark ${e.side === 'home' ? 'tl-top' : 'tl-bottom'}${e.cancelled ? ' tl-cancelled' : ''}${e.kind === 'var' ? ' tl-var-mark' : ''}"
+        const tip = `${e.minute}' ${what[e.kind] || ''}${e.cancelled ? ' (отменён VAR)' : ''}: ${e.player || ''} (${team || ''})${(e.kind === 'var' || e.kind === 'var_other') && e.detail ? ' — ' + e.detail : ''}`;
+        return `<span class="tl-mark ${e.side === 'home' ? 'tl-top' : 'tl-bottom'}${e.cancelled ? ' tl-cancelled' : ''}${e.kind === 'var' || e.kind === 'var_other' ? ' tl-var-mark' : ''}"
             style="left:${pos(e.at).toFixed(1)}%;" title="${escapeHtml(tip)}">${icon(e)}</span>`;
     }).join('');
     return `<div class="live-timeline">

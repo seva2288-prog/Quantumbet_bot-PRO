@@ -125,6 +125,7 @@ def parse_details(fx):
                     except (TypeError, ValueError):
                         row[key] = 0 if v is None else v
         stats[side] = row
+    from botcore.var_bets import is_goal_cancel, var_text
     events = []
     for ev in fx.get('events') or []:
         typ, det = ev.get('type') or '', ev.get('detail') or ''
@@ -134,8 +135,10 @@ def parse_details(fx):
             kind = 'missed_penalty'
         elif typ == 'Card' and 'Red' in det:
             kind = 'red'
-        elif typ == 'Var' and 'Goal' in det:
-            kind = 'var'
+        elif typ.lower() == 'var':
+            # 'var' — гол отменён (на таймлайне зачёркивает гол), 'var_other' — остальные решения
+            kind = 'var' if is_goal_cancel(ev) else 'var_other'
+            det = var_text(ev)
         else:
             continue
         t = ev.get('time') or {}
@@ -146,10 +149,10 @@ def parse_details(fx):
     return {'stats': stats if len(stats) == 2 else None, 'events': events}
 
 
-def live_details(fid, request=None, now=None):
+def live_details(fid, request=None, now=None, ttl=LIVE_DETAILS_TTL):
     now = now if now is not None else time.time()
     hit = _details_cache.get(fid)
-    if hit and now - hit[0] < LIVE_DETAILS_TTL:
+    if hit and now - hit[0] < ttl:
         return hit[1]
     if request is None:
         from botcore.football_api import football_api

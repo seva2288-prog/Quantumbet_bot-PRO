@@ -749,10 +749,10 @@ function liveStatsHtml(st, home, away, fid) {
 const liveEventsOpen = new Set();    // раскрытый список событий не схлопывается при автообновлении
 function liveEventsHtml(evs, home, away, fid) {
     if (!evs || !evs.length) return '';
-    const icon = { goal: '⚽', penalty: '⚽ (пен.)', own_goal: '⚽ (автогол)', missed_penalty: '❌ пенальти мимо', red: '🟥', var: '📺 VAR' };
+    const icon = { goal: '⚽', penalty: '⚽ (пен.)', own_goal: '⚽ (автогол)', missed_penalty: '❌ пенальти мимо', red: '🟥', var: '📺 VAR', var_other: '📺 VAR' };
     const key = String(Number(fid) || 0);
     const rows = evs.map(e =>
-        `<div><b style="display:inline-block;min-width:34px;">${escapeHtml(e.minute)}'</b> ${icon[e.kind] || ''} ${escapeHtml(e.player || '')}
+        `<div><b style="display:inline-block;min-width:34px;">${escapeHtml(e.minute)}'</b> ${icon[e.kind] || ''}${e.kind === 'var' || e.kind === 'var_other' ? ': ' + escapeHtml(e.detail || '') : ''} ${escapeHtml(e.player || '')}
             <span style="color:var(--text-tertiary);">${escapeHtml(e.side === 'home' ? home : away)}</span></div>`
     ).join('');
     // события уже на таймлайне под счётом; здесь — список с именами по тапу
