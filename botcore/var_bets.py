@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-Бумажные ставки после отмены гола в первом тайме: ТБ и ТМ (текущий счёт + 0.5).
+Отмена гола по VAR: уведомление в Telegram и бумажные ставки ТБ/ТМ 1-го тайма (текущий счёт + 0.5).
 
 Зачем: после отмены гола по VAR линия и игроки какое-то время «помнят» снятый гол
 (пример: Dundee Utd — Kilmarnock, 16', БК держала 1:0 вместо 0:0). Проверяем на деле,
-какая из сторон тотала после отмены даёт плюс. Раньше здесь был пуш в Telegram об отмене —
-убран, вместо него бот сам записывает ставки и потом их рассчитывает.
+какая из сторон тотала после отмены даёт плюс.
+
+Уведомление админу уходит по каждой отмене гола в любом матче и любом тайме (VAR_PUSH_ENABLED),
+раньше запроса кэфов, чтобы не терять время. Ставки пишутся только по 1-му тайму.
 
 Что делает задача (каждые VAR_CHECK_SECONDS секунд, один запрос /fixtures?live=all — все матчи):
   1. находит отмену гола: только событие VAR («Goal cancelled», «Goal Disallowed - ...»).
@@ -34,6 +36,7 @@ FRESH_MINUTES = 3        # у впервые увиденного матча б�
 KEEP_HOURS = 6           # сколько хранить состояние лайв-матча после последнего появления
 ODDS_TRIES = 6           # сколько проходов ждать лайв-кэфы после отмены (×30 с)
 SETTLE_EVERY_MIN = 5     # как часто проверять итоги ушедших из лайва матчей
+PUSH_TRIES = 3           # сколько проходов пытаться отправить уведомление
 TARGET = 50              # отмен с кэфами до первых выводов
 _FINISHED = ('FT', 'AET', 'PEN')
 _DEAD = ('PST', 'CANC', 'ABD', 'AWD', 'WO')
@@ -157,6 +160,46 @@ def _push(bet):
                                f"({bet['minute']}')\n{lbl} {bet['line']} @ {o}")
 
 
+def push_text(f, ev, prev, score):
+    """Текст уведомления об отмене гола."""
+    teams, lg = f.get('teams') or {}, f.get('league') or {}
+    st = (f.get('fixture') or {}).get('status') or {}
+    t = ev.get('time') or {}
+    minute = f"{t.get('elapsed') or '?'}{'+%s' % t['extra'] if t.get('extra') else ''}'"
+    now_min = 'перерыв' if st.get('short') == 'HT' else f"{st.get('elapsed') or '?'}'"
+    was = f" (было {prev[0]}:{prev[1]})" if prev and list(prev) != list(score) else ''
+    why = detail_ru(ev.get('detail'))
+    lines = ['🚫 VAR: гол отменён' + (f' ({why})' if why != 'гол отменён' else ''),
+             f"{(teams.get('home') or {}).get('name')} – {(teams.get('away') or {}).get('name')}",
+             f"Счёт {score[0]}:{score[1]}{was}, сейчас {now_min}"]
+    team = (ev.get('team') or {}).get('name')
+    if team:
+        lines.append(f"Гол команды {team}, {minute}")
+    lines.append(', '.join(x for x in (lg.get('country'), lg.get('name')) if x))
+    return '\n'.join(lines)
+
+
+def _queue_push(rec, f, ev, prev, score):
+    """Ставит уведомление в очередь матча. API иногда правит минуту или причину той же отмены:
+    вторая отмена той же команды в пределах 2 минут — это она же."""
+    el, team = (ev.get('time') or {}).get('elapsed') or 0, (ev.get('team') or {}).get('id')
+    if any(p['team'] == team and abs(p['el'] - el) <= 2 for p in rec.setdefault('push', [])):
+        return
+    rec['push'].append({'el': el, 'team': team, 'text': push_text(f, ev, prev, score), 'tries': 0, 'ok': False})
+
+
+def _send_pushes(rec):
+    from botcore import app_tools
+    for p in rec.get('push') or []:
+        if p['ok'] or p['tries'] >= PUSH_TRIES:
+            continue
+        p['tries'] += 1
+        try:
+            p['ok'] = bool(app_tools.notify_admin_plain(p['text']))
+        except Exception as e:
+            logger.warning(f"var push: {e}")
+
+
 def _new_bet(f, ev, prev, score, el, now):
     teams = f.get('teams') or {}
     lg = f.get('league') or {}
@@ -202,7 +245,9 @@ def var_bets_job(request=None, parse_live=None, now=None):
     request = request or _api()
     if parse_live is None:
         from botcore.ht_stats import _parse_live_odds as parse_live
+    from app.config import Config
     from botcore import strategy_auto
+    push_on = getattr(Config, 'VAR_PUSH_ENABLED', True)
     now = now or datetime.utcnow()
     data = _load()
     live_state, bets = data['live'], data['bets']
@@ -270,6 +315,11 @@ def var_bets_job(request=None, parse_live=None, now=None):
                 rec.pop('drop_el', None)
                 p = rec.pop('drop_prev', None)
             found.append((ev, p))
+
+        if push_on:
+            for ev, p in found:
+                _queue_push(rec, f, ev, p, score)
+            _send_pushes(rec)
 
         for ev, p in found:
             if short != '1H':

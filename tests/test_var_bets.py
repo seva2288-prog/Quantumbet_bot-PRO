@@ -8,9 +8,12 @@ from botcore import var_bets as vb
 
 
 @pytest.fixture(autouse=True)
-def tmp_file(tmp_path):
+def pushes(tmp_path, monkeypatch):
+    from botcore import app_tools
+    sent = []
+    monkeypatch.setattr(app_tools, 'notify_admin_plain', lambda text: sent.append(text) or True)
     vb.set_path(str(tmp_path / 'var.json'))
-    yield
+    yield sent
     vb.set_path(None)
 
 
@@ -185,3 +188,49 @@ def test_settle_at_half_time_from_live():
     run(api, T0 + timedelta(minutes=1))
     b = vb._load()['bets'][0]
     assert b['status'] == 'settled' and vb.bet_results(b) == {'h1_over': 'won', 'h1_under': 'lost'}
+
+
+def test_push_once_for_any_half(pushes):
+    api = Api()
+    api.live = [fx(1, 60, 1, 0, events=[], short='2H')]
+    run(api)
+    api.events = [var_ev(61, 'Goal Disallowed - offside')]
+    api.live = [fx(1, 62, 0, 0, events=[], short='2H')]
+    run(api)
+    api.live = [fx(1, 63, 0, 0, events=[var_ev(62)], short='2H')]      # API поправил минуту и причину
+    run(api)
+    assert len(pushes) == 1
+    assert 'офсайд' in pushes[0] and 'Dundee Utd – Kilmarnock' in pushes[0]
+    assert "Счёт 0:0 (было 1:0), сейчас 62'" in pushes[0]
+    api.live = [fx(1, 80, 0, 0, events=[var_ev(62), var_ev(80)], short='2H')]
+    run(api)
+    assert len(pushes) == 2                                            # новая отмена в том же матче
+    assert vb._load()['bets'] == []
+
+
+def test_no_push_for_confirmed_goal_flicker_or_old_cancel(pushes):
+    api = Api()
+    api.live = [fx(1, 20, 1, 0, events=[var_ev(20, 'Goal confirmed')]), fx(2, 50, 0, 0, events=[var_ev(10)], short='2H')]
+    run(api)
+    api.live = [fx(1, 21, 0, 0, events=[])]
+    run(api)
+    assert pushes == []
+
+
+def test_push_retried_when_telegram_fails(monkeypatch):
+    from botcore import app_tools
+    calls = []
+    monkeypatch.setattr(app_tools, 'notify_admin_plain', lambda text: calls.append(text) or len(calls) == 2)
+    api = Api()
+    api.live = [fx(1, 16, 0, 0, events=[var_ev(16)])]
+    for _ in range(4):
+        run(api)
+    assert len(calls) == 2
+
+
+def test_push_can_be_disabled(pushes, monkeypatch):
+    from app.config import Config
+    monkeypatch.setattr(Config, 'VAR_PUSH_ENABLED', False)
+    api = Api()
+    api.live = [fx(1, 16, 0, 0, events=[var_ev(16)])]
+    assert run(api) == 1 and pushes == []
