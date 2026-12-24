@@ -50,6 +50,14 @@ _DETAIL_RU = {
     'goal disallowed - handball': 'игра рукой',
     'goal disallowed - foul': 'фол',
     'goal disallowed': 'гол отменён',
+    'goal disallowed - video review': 'гол отменён',
+}
+
+# остальные решения VAR (в ставках не участвуют, только показ в карточке матча)
+_OTHER_RU = {
+    'goal confirmed': 'гол засчитан', 'penalty confirmed': 'пенальти назначен', 'penalty cancelled': 'пенальти отменён',
+    'card upgrade': 'карточку заменили на красную', 'card upgrade confirmed': 'карточку заменили на красную',
+    'red card cancelled': 'красная отменена', 'card reviewed': 'проверяли карточку',
 }
 
 _path = None
@@ -118,6 +126,12 @@ def _ev_key(ev):
 def detail_ru(det):
     d = (det or '').strip().lower()
     return _DETAIL_RU.get(d) or ('гол отменён' + (f' ({det})' if det else ''))
+
+
+def var_text(ev):
+    """Решение VAR по-русски для карточки матча."""
+    det = str(ev.get('detail') or '').strip()
+    return detail_ru(det) if is_goal_cancel(ev) else _OTHER_RU.get(det.lower()) or det or 'проверка'
 
 
 def _take_odds(bet, odds, score):

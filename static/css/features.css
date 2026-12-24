@@ -224,3 +224,26 @@
   line-height:18px;cursor:pointer;}
 body.own-ui .day-strip{background:var(--own-bg) !important;}
 body.own-ui .lad-dot{border-color:var(--own-surface);}
+
+/* ===== «Лайв»: матчи других лиг ===== */
+.om-search{width:100%;box-sizing:border-box;margin:8px 0;padding:10px 12px;font-size:16px;border-radius:10px;
+  border:1px solid var(--border-color);background:transparent;color:var(--text-primary);}
+.om-league{border-bottom:1px solid var(--border-color);}
+.om-league>summary{display:flex;align-items:center;gap:12px;padding:10px 2px;cursor:pointer;list-style:none;}
+.om-league>summary::-webkit-details-marker{display:none;}
+.om-flag{font-size:22px;width:28px;text-align:center;flex:none;}
+.om-name{flex:1;min-width:0;font-size:14px;font-weight:700;}
+.om-name small{display:block;font-size:10px;font-weight:600;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:.3px;}
+.om-count{font-size:13px;font-weight:700;color:var(--text-secondary);}
+.om-count .live{color:var(--red-400);margin-right:6px;}
+.om-match{display:flex;align-items:center;gap:10px;padding:9px 2px 9px 6px;font-size:13px;cursor:pointer;border-top:1px dashed var(--border-color);}
+.om-time{width:46px;flex:none;font-size:12px;color:var(--text-tertiary);font-variant-numeric:tabular-nums;}
+.om-time.live{color:var(--red-400);font-weight:700;}
+.om-teams{flex:1;min-width:0;line-height:1.45;}
+.om-score{font-weight:700;text-align:right;line-height:1.45;font-variant-numeric:tabular-nums;}
+.om-odds{padding:4px 6px 12px;}
+.om-var{font-size:9px;font-weight:800;padding:1px 5px;border-radius:5px;background:rgba(96,165,250,.16);color:#60a5fa;vertical-align:middle;white-space:nowrap;}
+.om-var.cancel{background:rgba(248,113,113,.16);color:var(--red-400);}
+.om-varline{font-size:12px;margin-top:6px;padding:6px 8px;border-radius:10px;border:1px solid rgba(96,165,250,.45);}
+.om-varline.cancel{border-color:var(--red-400);}
+.om-hint{font-size:11px;color:var(--text-tertiary);margin-top:6px;}
