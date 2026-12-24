@@ -422,6 +422,7 @@ async function loadLive(force = false) {
         }
 
         liveData = data.matches || [];
+        if (typeof loadOtherLive === 'function') loadOtherLive();      // другие лиги грузятся отдельно и своих не задерживают
         if (typeof loadDesignMaps === 'function') await loadDesignMaps();
         // ★ FIX #3: убран двойной рендер
         renderLive();
@@ -508,6 +509,11 @@ function renderLive() {
         <button class="btn btn-outline" onclick="toggleLiveAll()" style="padding:6px 14px;font-size:12px;">
             ${liveShowAll ? '🎯 Только мои матчи' : `📋 Все матчи (${liveData.length})`}</button></div>` : '';
 
+    if (total === 0 && typeof otherLiveCount === 'function' && otherLiveCount() > 0) {
+        // ниже идут матчи других лиг: большая заглушка только отодвинула бы их вниз
+        container.innerHTML = `<div style="text-align:center;font-size:12px;color:var(--text-tertiary);margin:10px 0;">В ваших лигах сейчас нет ${liveData.length ? 'матчей со ставками' : 'матчей'}</div>` + toggle;
+        return;
+    }
     if (total === 0) {
         container.innerHTML = `
             <div class="no-data">
@@ -531,7 +537,7 @@ function renderLiveCard(m) {
 
     let timeInfo = '';
     if (isLive) {
-        const minStr = m.minute ? `${m.minute}'` : '';
+        const minStr = m.status === 'HT' ? 'перерыв' : m.minute ? `${m.minute}${m.extra ? '+' + m.extra : ''}'` : '';
         timeInfo = `<span style="color:var(--red-400);font-weight:700;">🔴 LIVE ${minStr}</span>`;
     } else if (isFinal) {
         timeInfo = `<span style="color:var(--emerald-400);">Завершён</span>`;
@@ -622,7 +628,7 @@ function renderLiveCard(m) {
                     ${!isFinal && typeof iptvWatchBtnHtml === 'function' ? iptvWatchBtnHtml(m) : ''}
                 </div>
             </div>
-            <div class="bet-stats" style="margin-top:10px;">
+            ${m.other ? otherLiveOddsHtml(m) : `<div class="bet-stats" style="margin-top:10px;">
                 <div class="bet-stat">
                     <span class="stat-label">Ставка</span>
                     <span class="stat-value">${escapeHtml(betLabel)}</span>
@@ -635,7 +641,7 @@ function renderLiveCard(m) {
                     <span class="stat-label">Prob / EV</span>
                     <span class="stat-value gold">${betProb} · ${betEv}</span>
                 </div>
-            </div>
+            </div>`}
             ${extrasHtml}
             ${(m.sparkline || []).length >= 2 ? `
                 <div style="font-size:10px;color:var(--text-tertiary);margin-top:6px;padding-top:6px;border-top:1px dashed var(--border-color);">
@@ -763,8 +769,15 @@ function liveEventsHtml(evs, home, away, fid) {
     </details>`;
 }
 
+// решения VAR строкой сверху: их не нужно искать в списке событий
+function liveVarHtml(m) {
+    return (m.events || []).filter(e => e.kind === 'var' || e.kind === 'var_other').map(e =>
+        `<div class="om-varline ${e.kind === 'var' ? 'cancel' : ''}">📺 <b>VAR ${escapeHtml(e.minute)}'</b> ${escapeHtml(e.detail)}
+            · ${escapeHtml(e.side === 'home' ? m.home : m.away)}</div>`).join('');
+}
+
 function renderLiveExtras(m) {
-    let h = '';
+    let h = liveVarHtml(m);
     if (m.bet_status) {
         h += `<div style="font-size:12px;margin-top:6px;">${liveStatusHtml(m.bet_status, 'Ставка бота')}</div>`;
     }

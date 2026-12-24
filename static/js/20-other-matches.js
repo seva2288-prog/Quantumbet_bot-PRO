@@ -1,8 +1,9 @@
 // ============================================================
-// «Лайв» → «Другие лиги сегодня»: матчи не из лиг бота, по странам и лигам.
+// «Лайв»: идущие матчи других лиг такими же карточками, как свои (loadOtherLive), и список
+// на весь день по странам и лигам (кнопка «Другие лиги сегодня»).
 // Нажатие на матч открывает карточку как в «Лайве» (счёт, таймлайн, VAR, статистика) и кэфы контор. Бот на эти матчи не ставит.
 // ============================================================
-const OM_REFRESH_MS = 30000;
+const OM_REFRESH_MS = 20000;
 let omOpen = false;
 let omMatches = null;            // null — ещё не загружали
 let omError = '';
@@ -37,6 +38,7 @@ function toggleOtherMatches() {
     omOpen = !omOpen;
     document.getElementById('otherList').style.display = omOpen ? '' : 'none';
     document.getElementById('liveList').style.display = omOpen ? 'none' : '';
+    document.getElementById('otherLive').style.display = omOpen ? 'none' : '';
     document.getElementById('otherLeaguesBtn').textContent = omOpen ? '← Назад к моим матчам' : '🌍 Другие лиги сегодня';
     if (omOpen) { renderOtherMatches(); loadOtherMatches(); }
 }
@@ -117,7 +119,7 @@ function omRenderList() {
                     <span class="om-count">${live && omFilter !== 'live' ? `<span class="live">● ${live}</span>` : ''}${g.list.length}</span></summary>
                 ${g.list.map(omMatchHtml).join('')}</details>`;
         }).join('') || '<div class="no-data"><div class="title">Матчей нет</div></div>') +
-        '<div style="font-size:10px;color:var(--text-tertiary);margin-top:8px;">Время московское. Бот на эти матчи не ставит и их не анализирует. Нажмите на матч: события, VAR, статистика и кэфы контор. Метка VAR: в последних матчах лиги API показывал решения VAR.' + (omChecking ? ' Проверяю лиги…' : '') + '</div>';
+        '<div style="font-size:10px;color:var(--text-tertiary);margin-top:8px;">Время московское. Бот на эти матчи не ставит и их не анализирует. Нажмите на матч: события, VAR, статистика, до начала — кэфы контор. Метка VAR: в последних матчах лиги API показывал решения VAR.' + (omChecking ? ' Проверяю лиги…' : '') + '</div>';
 
     const slot = omOpenFixture && document.getElementById('omBox' + omOpenFixture);
     if (!slot) return;
@@ -126,7 +128,8 @@ function omRenderList() {
     if (keep) return;
     const m = omMatches.find(x => x.fixture_id === omOpenFixture);
     window.qbMatchCtx = { fixture_id: m.fixture_id, home: m.home, away: m.away, league: m.league, ts: m.ts };
-    loadBestOdds(m.fixture_id, 'omOdds' + m.fixture_id);
+    if (m.state === 'soon') loadBestOdds(m.fixture_id, 'omOdds' + m.fixture_id);
+    else document.getElementById('omOdds' + m.fixture_id).innerHTML = '';
 }
 
 let omCardAt = 0, omCardFid = null;
@@ -142,13 +145,11 @@ async function omLoadCard(fid) {
     }
     const m = d.match, played = m.is_live || m.is_final;
     const events = m.events || [];
-    const vars = events.filter(e => e.kind === 'var' || e.kind === 'var_other');
+    if (played) document.getElementById('omOdds' + fid).innerHTML = '';     // предматчевые кэфы во время игры не действуют
     box.dataset.ok = '1';
     box.innerHTML = (typeof iptvWatchBtnHtml === 'function' && !m.is_final ? iptvWatchBtnHtml(m) : '') +
-        vars.map(e => `<div class="om-varline ${e.kind === 'var' ? 'cancel' : ''}">📺 <b>VAR ${escapeHtml(e.minute)}'</b> ${escapeHtml(e.detail)}
-            · ${escapeHtml(e.side === 'home' ? m.home : m.away)}</div>`).join('') +
         (played && events.length ? liveTimelineHtml({ ...m, minute: m.is_final ? 90 : m.minute }) : '') +
-        renderLiveExtras(m) +
+        renderLiveExtras(m) + (m.is_live ? otherLiveOddsHtml(m) : '') +
         (played && !events.length ? '<div class="om-hint">Событий по этому матчу API пока не отдал.</div>' : '') +
         (!played ? '<div class="om-hint">События, VAR и статистика появятся после начала матча.</div>' : '') +
         (m.is_live && m.league_var === false ? '<div class="om-hint">В последних матчах этой лиги решений VAR в данных не было.</div>' : '');
@@ -164,6 +165,65 @@ function omMatchHtml(m) {
             <span class="om-teams">${escapeHtml(m.home)}<br>${escapeHtml(m.away)}</span>${lastVar}${score}</div>` +
         (omOpenFixture === fid ? `<div class="om-odds" id="omBox${fid}"><div id="omLive${fid}"></div>
             <div id="omOdds${fid}" style="margin-top:10px;"><div class="skeleton" style="height:40px;"></div></div></div>` : '');
+}
+
+// ------------------------------------------------------------
+// Идущие матчи других лиг карточками под своими
+// ------------------------------------------------------------
+let otherLiveData = null;
+let otherLiveVarOnly = localStorage.getItem('qb_other_var') === '1';
+
+function otherLiveCount() { return (otherLiveData || []).length; }
+
+async function loadOtherLive() {
+    const d = await apiJson('/api/other_live?t=' + Date.now()).catch(() => ({ error: 'Нет связи с сервером' }));
+    const box = document.getElementById('otherLive');
+    if (!box) return;
+    if (d.status !== 'ok') {
+        if (!otherLiveData) box.innerHTML = `<div class="om-hint" style="text-align:center;">Другие лиги: ${escapeHtml(d.error || 'ошибка загрузки')}</div>`;
+        return;
+    }
+    otherLiveData = (d.matches || []).map(m => {
+        const c = omCountry(m);
+        if (m.home_id) teamLogoIds[m.home] = teamLogoIds[m.home] || m.home_id;
+        if (m.away_id) teamLogoIds[m.away] = teamLogoIds[m.away] || m.away_id;
+        return { ...m, country: c.name, country_flag: c.flag };
+    });
+    renderLive();
+    renderOtherLive();
+}
+
+function toggleOtherLiveVar(on) {
+    otherLiveVarOnly = on;
+    localStorage.setItem('qb_other_var', on ? '1' : '0');
+    renderOtherLive();
+}
+
+function renderOtherLive() {
+    const box = document.getElementById('otherLive');
+    if (!box || !otherLiveData) return;
+    if (!otherLiveData.length) { box.innerHTML = ''; return; }
+    const withVar = otherLiveData.filter(m => m.league_var || (m.events || []).some(e => e.kind === 'var' || e.kind === 'var_other'));
+    const shown = otherLiveVarOnly ? withVar : otherLiveData;
+    box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 2px 8px;">
+            <b style="font-size:14px;">🌍 Другие лиги</b>
+            <span class="tools-chips"><button class="tools-chip ${otherLiveVarOnly ? '' : 'on'}" onclick="toggleOtherLiveVar(false)">Все · ${otherLiveData.length}</button>
+            <button class="tools-chip ${otherLiveVarOnly ? 'on' : ''}" onclick="toggleOtherLiveVar(true)">📺 С VAR · ${withVar.length}</button></span></div>` +
+        (shown.map(m => renderLiveCard(m)).join('') || '<div class="om-hint" style="text-align:center;">В лигах с VAR сейчас никто не играет</div>');
+}
+
+// лайв-кэфы вместо блока «Ставка бота»: на эти матчи бот не ставит
+function otherLiveOddsHtml(m) {
+    const o = m.live_odds;
+    if (!o) return '<div class="om-hint">Лайв-кэфов в данных нет. Смотрите у своей конторы.</div>';
+    const f = v => v ? Number(v).toFixed(2) : '—';
+    const cell = (name, v) => `<div class="bet-stat"><span class="stat-label">${name}</span><span class="stat-value">${v}</span></div>`;
+    const x = o.x12 || {};
+    const tot = (name, t) => t ? cell(`${name} ${escapeHtml(o.line)} Б / М`, `${f(t.over)} / ${f(t.under)}`) : '';
+    const totals = tot('Тотал', o.total) + tot('1-й тайм', o.h1);
+    return (o.x12 ? `<div class="bet-stats" style="margin-top:10px;">${cell('П1', f(x['1']))}${cell('X', f(x['X']))}${cell('П2', f(x['2']))}</div>` : '') +
+        (totals ? `<div class="bet-stats" style="margin-top:6px;grid-template-columns:repeat(${o.total && o.h1 ? 2 : 1},1fr);">${totals}</div>` : '') +
+        '<div class="om-hint">Лайв-кэфы из общей ленты, могут отставать. У вашей конторы цена другая.</div>';
 }
 
 setInterval(() => {

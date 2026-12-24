@@ -9,7 +9,7 @@ from botcore.common import app, logger
 __all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
            'api_reviews', 'api_late85_signals', 'api_line_history', 'api_line_alerts', 'api_lineups',
            'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets',
-           'api_strategies', 'api_week_matches', 'api_other_matches', 'api_other_match']
+           'api_strategies', 'api_week_matches', 'api_other_matches', 'api_other_match', 'api_other_live']
 
 
 def _int_arg(name, default, lo, hi):
@@ -41,6 +41,20 @@ def api_other_matches():
         return jsonify({'status': 'error', 'error': str(e)}), 500
     if res is None:
         return jsonify({'status': 'error', 'error': 'API-Football не ответил, попробуйте ещё раз'}), 502
+    return jsonify({'status': 'ok', **res})
+
+
+@app.route('/api/other_live', methods=['GET'])
+def api_other_live():
+    """Идущие матчи других лиг карточками для вкладки «Лайв»."""
+    from botcore import other_matches
+    try:
+        res = other_matches.live_cards()
+    except Exception as e:
+        logger.exception(f"other_live: {e}")
+        return jsonify({'status': 'error', 'error': str(e)}), 500
+    if res is None:
+        return jsonify({'status': 'error', 'error': 'API-Football не ответил'}), 502
     return jsonify({'status': 'ok', **res})
 
 
