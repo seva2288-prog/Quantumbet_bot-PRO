@@ -1,6 +1,7 @@
-"""LLM-анализ матчей через DeepSeek с батчингом и параллелизмом
+"""LLM-анализ матчей через DeepSeek или Claude (LLM_PROVIDER) с батчингом и параллелизмом
 ★ v4.9: добавлены генерация объяснений + pick_best + Tool Calling с news/injuries/odds"""
 import json
+import re
 import threading
 import time
 import requests
@@ -29,8 +30,12 @@ _INJURIES_CACHE = {}
 _INJURIES_CACHE_TTL = 3600   # 1 час
 
 
+def _is_anthropic() -> bool:
+    return Config.LLM_PROVIDER == "anthropic"
+
+
 def _get_client():
-    """Ленивая инициализация клиента DeepSeek."""
+    """Ленивая инициализация клиента DeepSeek (OpenAI-совместимый API)."""
     global _client
     if _client is None:
         _client = OpenAI(
@@ -39,6 +44,80 @@ def _get_client():
             timeout=Config.REQUEST_TIMEOUT,
         )
     return _client
+
+
+_anthropic_client = None
+
+# Модели, для которых включаем серверный fallback при отказе (refusal)
+_FALLBACK_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5",
+                    "claude-fable-5-1", "claude-fable-5-2")
+
+
+def _get_anthropic_client():
+    """Ленивая инициализация клиента Claude (Anthropic API)."""
+    global _anthropic_client
+    if _anthropic_client is None:
+        import anthropic
+        _anthropic_client = anthropic.Anthropic(
+            api_key=Config.ANTHROPIC_API_KEY,
+            # Claude думает перед ответом — даём больше времени, чем DeepSeek
+            timeout=max(Config.REQUEST_TIMEOUT, 90),
+            max_retries=2,
+        )
+    return _anthropic_client
+
+
+def _claude_create(system: str, messages: list, tools: list | None = None):
+    """Один запрос к Claude. Без temperature (новые модели его не принимают);
+    глубину размышлений задаёт effort=low — задачи бота короткие."""
+    kwargs = dict(
+        model=Config.LLM_MODEL,
+        # max_tokens включает размышления модели, поэтому с запасом;
+        # платим только за реально сгенерированные токены.
+        max_tokens=8000,
+        system=system,
+        messages=messages,
+        output_config={"effort": "low"},
+    )
+    if tools:
+        kwargs["tools"] = tools
+    client = _get_anthropic_client()
+    if Config.LLM_MODEL in _FALLBACK_MODELS:
+        return client.beta.messages.create(
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            **kwargs,
+        )
+    return client.messages.create(**kwargs)
+
+
+def _claude_text(response) -> str:
+    if response.stop_reason == "refusal":
+        logger.warning("Claude отказался отвечать (refusal)")
+        return ""
+    return "".join(b.text for b in response.content if b.type == "text").strip()
+
+
+def _chat_text(system: str, user: str, *, max_tokens: int,
+               temperature: float, json_mode: bool = False) -> str:
+    """Один текстовый ответ от выбранного провайдера (без tool calling)."""
+    if _is_anthropic():
+        if json_mode:
+            system = system + " Ответ — только валидный JSON, без markdown и пояснений."
+        response = _claude_create(system, [{"role": "user", "content": user}])
+        return _claude_text(response)
+
+    kwargs = dict(
+        model=Config.LLM_MODEL,
+        messages=[{"role": "system", "content": system},
+                  {"role": "user", "content": user}],
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    if json_mode:
+        kwargs["response_format"] = {"type": "json_object"}
+    response = _get_client().chat.completions.create(**kwargs)
+    return (response.choices[0].message.content or "").strip()
 
 
 # ============================================================
@@ -271,6 +350,9 @@ def llm_analyze_with_tools(match_data: dict) -> dict | None:
             f"Проанализируй матч. Если нужно — вызови функции для свежих данных."
         )
 
+        if _is_anthropic():
+            return _analyze_with_tools_claude(system_msg, user_msg, tools)
+
         messages = [
             {"role": "system", "content": system_msg},
             {"role": "user", "content": user_msg},
@@ -338,6 +420,43 @@ def llm_analyze_with_tools(match_data: dict) -> dict | None:
         return None
 
 
+def _analyze_with_tools_claude(system_msg: str, user_msg: str, tools: list) -> dict | None:
+    """Tool calling для Claude: те же инструменты, формат Anthropic Messages API."""
+    claude_tools = [
+        {
+            "name": t["function"]["name"],
+            "description": t["function"]["description"],
+            "input_schema": t["function"]["parameters"],
+        }
+        for t in tools
+    ]
+    messages = [{"role": "user", "content": user_msg}]
+    for _ in range(4):
+        with _semaphore:
+            response = _claude_create(system_msg, messages, tools=claude_tools)
+        if response.stop_reason != "tool_use":
+            text = _claude_text(response)
+            return _parse_single_response(text) if text else None
+
+        # Возвращаем ответ целиком (с блоками размышлений) и все результаты
+        # инструментов одним сообщением пользователя.
+        messages.append({"role": "assistant", "content": response.content})
+        results = []
+        for block in response.content:
+            if block.type != "tool_use":
+                continue
+            args = block.input if isinstance(block.input, dict) else {}
+            tool_result = _execute_tool(block.name, args)
+            logger.info(f"🔧 Tool call: {block.name}({args}) → {len(str(tool_result))} символов")
+            results.append({
+                "type": "tool_result",
+                "tool_use_id": block.id,
+                "content": json.dumps(tool_result, ensure_ascii=False)[:4000],
+            })
+        messages.append({"role": "user", "content": results})
+    return None
+
+
 def _execute_tool(name: str, args: dict):
     """Диспетчер tool calls."""
     try:
@@ -381,27 +500,17 @@ def _analyze_one_batch(batch: list) -> list:
     prompt = _build_batch_prompt([m for _, m in batch])
     try:
         with _semaphore:
-            client = _get_client()
-            response = client.chat.completions.create(
-                model=Config.LLM_MODEL,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "Ты — аналитик футбольных ставок. "
-                            "Отвечай строго JSON-объектом с ключом 'matches' — массивом "
-                            "результатов в том же порядке, что и входные матчи."
-                        )
-                    },
-                    {"role": "user", "content": prompt}
-                ],
+            text = _chat_text(
+                "Ты — аналитик футбольных ставок. "
+                "Отвечай строго JSON-объектом с ключом 'matches' — массивом "
+                "результатов в том же порядке, что и входные матчи.",
+                prompt,
                 temperature=0.2,
                 max_tokens=400 * len(batch) + 200,
-                response_format={"type": "json_object"},
+                json_mode=True,
             )
-            text = response.choices[0].message.content.strip()
     except Exception as e:
-        logger.error(f"❌ DeepSeek ошибка: {e}")
+        logger.error(f"❌ LLM ({Config.LLM_PROVIDER}) ошибка: {e}")
         return [None] * len(batch)
 
     parsed = _parse_batch_response(text, len(batch))
@@ -637,18 +746,12 @@ def llm_generate_reason(match_data: dict) -> str:
         )
 
         with _semaphore:
-            client = _get_client()
-            response = client.chat.completions.create(
-                model=Config.LLM_MODEL,
-                messages=[
-                    {'role': 'system',
-                     'content': 'Ты краткий футбольный аналитик. Отвечай 1-2 предложениями на русском.'},
-                    {'role': 'user', 'content': prompt},
-                ],
+            text = _chat_text(
+                'Ты краткий футбольный аналитик. Отвечай 1-2 предложениями на русском.',
+                prompt,
                 temperature=0.7,
                 max_tokens=80,
             )
-        text = response.choices[0].message.content.strip()
 
         # Чистим возможные префиксы
         for prefix in ['Объяснение:', 'Почему:', 'Причина:', '**']:
@@ -696,18 +799,13 @@ def llm_pick_best(matches: list) -> dict | None:
         )
 
         with _semaphore:
-            client = _get_client()
-            response = client.chat.completions.create(
-                model=Config.LLM_MODEL,
-                messages=[
-                    {'role': 'system', 'content': 'Ты аналитик ставок. Отвечай только JSON.'},
-                    {'role': 'user', 'content': prompt},
-                ],
+            content = _chat_text(
+                'Ты аналитик ставок. Отвечай только JSON.',
+                prompt,
                 temperature=0.3,
                 max_tokens=200,
-                response_format={'type': 'json_object'},
+                json_mode=True,
             )
-        content = response.choices[0].message.content.strip()
         content = content.replace('```json', '').replace('```', '').strip()
         parsed = json.loads(content)
 
@@ -742,17 +840,12 @@ def llm_check_anomaly(home, away, league, old_odds, new_odds,
             f"Только JSON, без markdown."
         )
         with _semaphore:
-            client = _get_client()
-            response = client.chat.completions.create(
-                model=Config.LLM_MODEL,
-                messages=[
-                    {'role': 'system', 'content': 'Ты краткий аналитик. Отвечай строго JSON.'},
-                    {'role': 'user', 'content': prompt},
-                ],
+            text = _chat_text(
+                'Ты краткий аналитик. Отвечай строго JSON.',
+                prompt,
                 temperature=0.3,
                 max_tokens=150,
             )
-        text = response.choices[0].message.content.strip()
         if text.startswith('```'):
             text = re.sub(r'^```(?:json)?\s*', '', text)
             text = re.sub(r'\s*```$', '', text)

@@ -5,6 +5,7 @@ openpyxl==3.1.2
 APScheduler==3.10.4
 gunicorn==21.2.0
 openai
+anthropic>=2.22,<3
 numpy
 scikit-learn
 numpy
