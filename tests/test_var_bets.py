@@ -234,3 +234,52 @@ def test_push_can_be_disabled(pushes, monkeypatch):
     api = Api()
     api.live = [fx(1, 16, 0, 0, events=[var_ev(16)])]
     assert run(api) == 1 and pushes == []
+
+
+def red_ev(el, pid=7, detail='Red Card', extra=None):
+    return {'time': {'elapsed': el, 'extra': extra}, 'team': {'id': 2, 'name': 'Kilmarnock'},
+            'player': {'id': pid, 'name': 'J. Smith' if pid else None}, 'type': 'Card', 'detail': detail}
+
+
+def test_red_card_first_half_push_once(pushes):
+    api = Api()
+    api.live = [fx(1, 20, 0, 1, events=[dict(red_ev(20), detail='Yellow Card')])]
+    run(api)
+    assert pushes == []
+    api.live = [fx(1, 22, 0, 1, events=[red_ev(21, pid=None)])]
+    run(api)
+    api.live = [fx(1, 23, 0, 1, events=[red_ev(22)])]                       # API дописал игрока и поправил минуту
+    run(api)
+    assert len(pushes) == 1
+    assert pushes[0].startswith('🟥 Красная карточка в 1-м тайме\nDundee Utd – Kilmarnock\nСчёт 0:1, сейчас 22\'')
+    api.live = [fx(1, 23, 0, 1, events=[red_ev(22), red_ev(23, pid=8)])]    # второй игрок той же команды
+    run(api)
+    assert len(pushes) == 2
+    assert vb._load()['bets'] == []
+
+
+def test_red_card_in_stoppage_time_seen_at_half_time(pushes):
+    api = Api()
+    api.live = [fx(1, 45, 0, 0, events=[])]
+    run(api)
+    api.live = [fx(1, 45, 0, 0, events=[red_ev(45, detail='Second Yellow card', extra=3)], short='HT')]
+    run(api)
+    assert len(pushes) == 1
+    assert "вторая жёлтая" in pushes[0] and "Удалён: Kilmarnock, J. Smith, 45+3'" in pushes[0] and 'перерыв' in pushes[0]
+
+
+def test_red_card_second_half_or_old_not_pushed(pushes):
+    api = Api()
+    api.live = [fx(1, 40, 0, 0, events=[red_ev(10)]), fx(2, 60, 0, 0, events=[red_ev(59)], short='2H')]
+    run(api)
+    run(api)
+    assert pushes == []
+
+
+def test_red_push_can_be_disabled(pushes, monkeypatch):
+    from app.config import Config
+    monkeypatch.setattr(Config, 'RED_PUSH_ENABLED', False)
+    api = Api()
+    api.live = [fx(1, 21, 0, 0, events=[red_ev(21)])]
+    run(api)
+    assert pushes == []
