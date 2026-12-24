@@ -1,45 +1,52 @@
 # -*- coding: utf-8 -*-
 """
-Бумажная стратегия «Карточки»: ТБ/ТМ жёлтых карточек с поправкой на судью.
+Бумажная стратегия «Карточки»: ТБ/ТМ карточек по командам, судье, лиге и силе фаворита.
 
-Бэктест (project files backtest/corners_cards/): по истории 7 лиг на тотал жёлтых
-влияют средние команд (коэф. 0.66) и судья (0.68 ± 0.06). В реальных линиях Pinnacle
-(101 матч, декабрь 2026) судья весит 0.38 ± 0.13, то есть примерно вдвое слабее.
-Перевес не доказан: на 71 сыгранном матче модель была в минусе. Поэтому только бумага:
-ставки пишутся в свой журнал (data/cards_paper.json), без сигналов и автоставок.
+Счёт везде один: жёлтые + красные, как в линии Pinnacle и в расчёте ставки. Первая версия
+(18–24.12.2026) прогнозировала только жёлтые, не знала лигу и фаворита и поэтому занижала
+прогноз (в Испании на 0.4–0.7), а судью теряла при смене написания имени в API
+(«A. Kitchen» → «Andrew Kitchen»). Её ставки лежат в state['v1'] и в итоги не входят.
 
-Формула:
-    ср_команд = (жёлтые в матчах хозяев за 10 игр + то же у гостей) / 2   # «за+против»
-    эффект_судьи = Σ(жёлтых в его матчах − средняя лиги) / (матчей + 10)
-    μ = 1.42 + 0.663 × ср_команд + 0.68 × эффект_судьи
-    P(больше линии) — отрицательное биномиальное, дисперсия = 1.16 × μ
+Перевес не доказан: на 61 матче модель не точнее линии Pinnacle (backtest/yellow_cards/).
+Поэтому только бумага: ставки пишутся в data/cards_paper.json, без сигналов и автоставок.
+
+Формула (карточки = жёлтые + красные):
+    ср_команд = (карточек в матчах хозяев за 10 игр + то же у гостей) / 2   # «за+против»
+    эффект_судьи = Σ(карточек в его матчах − средняя лиги) / (матчей + 10)
+    μ = COEF: a + b × ср_команд + c × эффект_судьи + d × средняя_лиги + e × шанс_фаворита
+    P(больше линии) — отрицательное биномиальное, дисперсия = VAR_MEAN × μ
+Шанс фаворита — из кэфов 1X2 без маржи (Pinnacle, иначе среднее по конторам).
 Ставка, если модель × лучший кэф − 1 ≥ CARDS_MIN_EDGE на одной из сторон основной линии
 Pinnacle; инверсия (другая сторона, лучший кэф) пишется рядом. CLV — к линии Pinnacle
 за ≤ 20 мин до старта (если линия сдвинулась, вероятность на нашей линии считается
-через среднее, заложенное в закрывающую линию). Расчёт — по жёлтым + красным из статистики.
+через среднее, заложенное в закрывающую линию).
 
-Запросы: 1 список матчей на 2 дня за прогон + на новый матч 1 (кэфы) + 2 (последние игры
-команд) + 1 (их статистика); закрытие 1; расчёт и обновление судей — по 1 на 20 матчей.
+Запросы: 1 список матчей на 2 дня за прогон + на новый матч 2 (кэфы: карточки, 1X2) + 2 (последние
+игры команд) + 1 (их статистика); закрытие 1; расчёт и обновление судей — по 1 на 20 матчей.
 """
 import json
 import math
 import os
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 from app.config import Config
 from botcore.common import DATA_DIR, logger
 
+VERSION = 2                       # версия формулы: при смене счёт бумажных ставок начинается заново
 BET_ID = 80                       # API-Football: Cards Over/Under
+BET_1X2 = 1                       # API-Football: Match Winner
 DEFAULT_LEAGUES = [39, 40, 61, 78, 135, 140, 141]   # лиги, где у Pinnacle есть линия на карточки
-COEF = (1.42, 0.663, 0.68)        # μ = a + b·ср_команд + c·эффект_судьи (22/23–26/27, 9.2k матчей)
-VAR_MEAN = 1.16
+COEF = (1.82, 0.45, 0.692, 0.407, -2.363)   # μ, см. формулу выше (7 лиг, 22/23–26/27, 11.7k матчей)
+VAR_MEAN = 1.123
 REF_SHRINK = 10
 TEAM_LAST = 10
 WINDOW_H = (1, 30)                # ищем ставку за 1…30 ч до старта (судья обычно известен за 1–2 дня)
 CLOSE_MIN = 20                    # закрывающая линия — за ≤ 20 мин до старта
-NAMES = {'paper_cards': 'Бумага: карточки (судья)',
+NAMES = {'paper_cards': 'Бумага: карточки',
          'paper_cards_inv': 'Бумага: карточки, инверсия'}
+COUNTRY = {39: 'en', 40: 'en', 61: 'fr', 78: 'de', 135: 'it', 140: 'es', 141: 'es'}   # судьи общие для лиг страны
 TARGET = 200                      # ставок с CLV до решения
 _SEED = os.path.join(os.path.dirname(__file__), 'cards_seed.json')
 
@@ -62,15 +69,20 @@ def _load():
             d = json.load(f)
     except Exception:
         d = {}
-    if 'referees' not in d:
+    if d.get('version') != VERSION:
+        old = {k: d[k] for k in ('picks', 'log') if d.get(k)}
+        archive = d.get('v1') or old
         try:
             with open(_SEED, encoding='utf-8') as f:
                 seed = json.load(f)
         except Exception:
             seed = {}
-        d['referees'] = seed.get('referees', {})        # имя -> [Σ(жёлтые − средняя лиги), матчей]
-        d['league_mean'] = seed.get('league_mean', {})  # id лиги -> средняя жёлтых за матч
-        d['updated_to'] = seed.get('built', '')         # матчи до этой даты уже учтены
+        d = {'version': VERSION,
+             'referees': seed.get('referees', {}),        # страна -> [{names, sum, n}]
+             'league_mean': seed.get('league_mean', {}),  # id лиги -> средняя карточек за матч
+             'updated_to': seed.get('built', '')}         # матчи до этой даты уже учтены
+        if archive:
+            d['v1'] = archive
     d.setdefault('done', {})       # fixture_id -> время обработки
     d.setdefault('picks', [])      # бумажные ставки
     d.setdefault('log', [])        # все обработанные матчи (для калибровки)
@@ -105,14 +117,103 @@ def ref_key(name):
     return str(name or '').split(',')[0].strip()
 
 
-def ref_effect(state, name):
-    s, n = state['referees'].get(ref_key(name), (0.0, 0))
-    return s / (n + REF_SHRINK)
+def _tokens(name):
+    """'J. Munuera' -> ['j', 'munuera']; без диакритики и точек."""
+    txt = unicodedata.normalize('NFKD', ref_key(name).replace('.', ' ').replace('-', ' '))
+    return ''.join(ch for ch in txt if not unicodedata.combining(ch)).lower().split()
 
 
-def model_mean(team_avg, ref_eff):
-    a, b, c = COEF
-    return a + b * team_avg + c * ref_eff
+def _first_match(a, b):
+    """Насколько совпадают имена: 0 — равны, 1 — инициал, 2 — уменьшительное, None — разные."""
+    if a == b:
+        return 0
+    if len(a) == 1 or len(b) == 1:
+        return 1 if a[0] == b[0] else None
+    return 2 if a[:3] == b[:3] or {a, b} == {'tom', 'thomas'} else None
+
+
+def _name_match(a, b):
+    """Оценка (меньше — лучше), что два написания (списки слов) — один судья; None — разные."""
+    if a == b:
+        return (0, 0)
+    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    if not short:
+        return None
+    if set(short) <= set(long_) and len(short[0]) > 1:      # «Ojaos Valera» ~ «Alejandro Ojaos Valera»
+        return (0, long_.index(short[-1]))
+    first = _first_match(short[0], long_[0])
+    if len(short) < 2 or first is None or not set(short[1:]) <= set(long_[1:]):
+        return None
+    return (first, long_.index(short[1]))
+
+
+def find_ref(state, name, league_id, create=False):
+    """Запись судьи {'names', 'sum', 'n'}: API пишет одно имя по-разному (инициал, вторая фамилия).
+
+    При равной оценке у двух судей не угадываем: None (или новая запись при create).
+    """
+    toks = _tokens(name)
+    if not toks:
+        return None
+    recs = state['referees'].setdefault(COUNTRY.get(int(league_id or 0), str(league_id)), [])
+    key = ' '.join(toks)
+    scored = []
+    for i, r in enumerate(recs):
+        if key in r['names']:
+            return r
+        # полные имена с разными вторыми фамилиями — разные люди, даже если короткая форма общая
+        if len(toks) >= 4 and any(len(n.split()) >= 4 and _name_match(toks, n.split()) is None for n in r['names']):
+            continue
+        found = [m for m in (_name_match(toks, n.split()) for n in r['names']) if m is not None]
+        if found:
+            scored.append((min(found), i))
+    scored.sort()
+    if scored and (len(scored) == 1 or scored[0][0] < scored[1][0]):
+        rec = recs[scored[0][1]]
+        if create:
+            rec['names'].append(key)
+        return rec
+    if not create:
+        return None
+    recs.append({'names': [key], 'sum': 0.0, 'n': 0})
+    return recs[-1]
+
+
+def add_ref_match(state, name, league_id, diff):
+    """Матч судьи: diff = карточек в матче − средняя лиги."""
+    rec = find_ref(state, name, league_id, create=True)
+    if rec:
+        rec['sum'], rec['n'] = round(rec['sum'] + diff, 2), rec['n'] + 1
+
+
+def ref_effect(state, name, league_id):
+    """-> (эффект судьи со сжатием к нулю, матчей в базе)."""
+    rec = find_ref(state, name, league_id)
+    return (rec['sum'] / (rec['n'] + REF_SHRINK), rec['n']) if rec else (0.0, 0)
+
+
+def model_mean(team_avg, ref_eff, league_mean, fav):
+    a, b, c, d, e = COEF
+    return a + b * team_avg + c * ref_eff + d * league_mean + e * fav
+
+
+def fav_prob(odds_response):
+    """Шанс фаворита (0…1) по кэфам 1X2 без маржи: Pinnacle, иначе среднее по конторам. None — кэфов нет."""
+    books = {}
+    for item in (odds_response or {}).get('response') or []:
+        for bm in item.get('bookmakers') or []:
+            for bet in bm.get('bets') or []:
+                if bet.get('id') != BET_1X2:
+                    continue
+                try:
+                    o = {v.get('value'): float(v.get('odd')) for v in bet.get('values') or []}
+                    inv = [1 / o[k] for k in ('Home', 'Draw', 'Away')]
+                except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                    continue
+                books[bm.get('name', '?')] = max(inv[0], inv[2]) / sum(inv)
+    if not books:
+        return None
+    return books.get('Pinnacle') or sum(books.values()) / len(books)
 
 
 def p_over(mu, line, vm=VAR_MEAN):
@@ -204,7 +305,7 @@ def decide(mu, line, lines, min_edge=None):
 # ------------------------------------------------------------
 # данные
 # ------------------------------------------------------------
-def _yellows(fixture_item):
+def _cards(fixture_item):
     """Статистика матча -> {team_id: (жёлтые, красные)}."""
     out = {}
     for s in fixture_item.get('statistics') or []:
@@ -230,7 +331,7 @@ def _by_ids(ids, request):
 
 
 def team_avg(home_id, away_id, request):
-    """Средние жёлтых (в матчах команды, обе стороны) за последние 10 игр, среднее двух команд."""
+    """Средние карточек (ж+к, в матчах команды, обе стороны) за последние 10 игр, среднее двух команд."""
     last = {}
     for tid in (home_id, away_id):
         data = request('/fixtures', {'team': tid, 'last': TEAM_LAST}) or {}
@@ -239,8 +340,8 @@ def team_avg(home_id, away_id, request):
     stats = _by_ids(set(last[home_id]) | set(last[away_id]), request)
     avgs = []
     for tid in (home_id, away_id):
-        tot = [sum(y for y, _ in _yellows(stats[f]).values()) for f in last[tid]
-               if f in stats and _yellows(stats[f])]
+        tot = [sum(y + r for y, r in _cards(stats[f]).values()) for f in last[tid]
+               if f in stats and _cards(stats[f])]
         if len(tot) < 5:
             return None
         avgs.append(sum(tot) / len(tot))
@@ -288,17 +389,19 @@ def find_job(request=None, now=None):
                 aid = int((teams.get('away') or {}).get('id') or 0)
                 st['done'][str(fid)] = now.strftime('%Y-%m-%d %H:%M')
                 ta = team_avg(hid, aid, request)
-                if ta is None:
+                lg_mean = st['league_mean'].get(str(lg.get('id')))
+                fav = fav_prob(request('/odds', {'fixture': fid, 'bet': BET_1X2}))
+                if ta is None or lg_mean is None or fav is None:
                     continue
                 line, pin_po = main
-                reff = ref_effect(st, fx['referee'])
-                mu = model_mean(ta, reff)
+                reff, ref_n = ref_effect(st, fx['referee'], lg.get('id'))
+                mu = model_mean(ta, reff, float(lg_mean), fav)
                 entry = {'fid': fid, 'at': now.strftime('%Y-%m-%d %H:%M'), 'kickoff': kick.isoformat(),
                          'league_id': lg.get('id'), 'league': lg.get('name', ''),
                          'home': (teams.get('home') or {}).get('name', ''),
                          'away': (teams.get('away') or {}).get('name', ''),
                          'referee': ref_key(fx['referee']), 'ref_eff': round(reff, 3),
-                         'ref_n': (st['referees'].get(ref_key(fx['referee'])) or [0, 0])[1],
+                         'ref_n': ref_n, 'league_mean': round(float(lg_mean), 3), 'fav': round(fav, 3),
                          'team_avg': round(ta, 3), 'mu': round(mu, 3), 'line': line,
                          'pin_p_over': round(pin_po, 4), 'pin_mu': round(implied_mean(line, pin_po), 3)}
                 st['log'].append(entry)
@@ -327,7 +430,7 @@ def find_job(request=None, now=None):
 
 def _push_text(entry, side, price, book):
     return (f"{entry['home']} – {entry['away']} ({entry['league']})\n"
-            f"Жёлтые: {'ТБ' if side == 'over' else 'ТМ'} {entry['line']} @ {price} ({book or '—'})")
+            f"Карточки: {'ТБ' if side == 'over' else 'ТМ'} {entry['line']} @ {price} ({book or '—'})")
 
 
 def close_job(request=None, now=None):
@@ -387,17 +490,14 @@ def settle_job(request=None, now=None):
         newest = upd
         for fid, m in sorted(fin.items(), key=lambda kv: str((kv[1].get('fixture') or {}).get('date'))):
             sm = stats.get(fid)
-            yc = _yellows(sm) if sm else {}
+            yc = _cards(sm) if sm else {}
             if len(yc) != 2:
                 continue
             lid = str((m.get('league') or {}).get('id'))
-            ty = sum(y for y, _ in yc.values())
-            lm = float(st['league_mean'].get(lid, ty))
-            ref = ref_key((m.get('fixture') or {}).get('referee'))
-            if ref:
-                s, n = st['referees'].get(ref, [0.0, 0])
-                st['referees'][ref] = [round(s + ty - lm, 2), n + 1]
-            st['league_mean'][lid] = round(lm + (ty - lm) / 300, 4)
+            total = sum(y + r for y, r in yc.values())
+            lm = float(st['league_mean'].get(lid, total))
+            add_ref_match(st, (m.get('fixture') or {}).get('referee'), lid, total - lm)
+            st['league_mean'][lid] = round(lm + (total - lm) / 300, 4)
             newest = max(newest, str(m['fixture']['date']))
         st['updated_to'] = newest
         # 2) результаты бумажных ставок: жёлтые + красные
@@ -407,7 +507,7 @@ def settle_job(request=None, now=None):
             sm = stats.get(int(p['fid']))
             if not sm or ((sm.get('fixture') or {}).get('status') or {}).get('short') not in ('FT', 'AET', 'PEN'):
                 continue
-            yc = _yellows(sm)
+            yc = _cards(sm)
             if len(yc) != 2:
                 continue
             total = sum(y + r for y, r in yc.values())
@@ -479,7 +579,7 @@ def by_fixture(fixture_ids, state=None):
         fid = int(e.get('fid') or 0)
         if fid in want:
             out[fid] = {k: e.get(k) for k in ('line', 'mu', 'pin_mu', 'pin_p_over', 'referee', 'ref_eff', 'ref_n',
-                                               'team_avg', 'at')}
+                                               'team_avg', 'league_mean', 'fav', 'at')}
             out[fid]['p_model_over'] = round(p_over(e['mu'], e['line']), 4) if e.get('mu') and e.get('line') else None
     for p in d['picks']:
         fid = int(p.get('fid') or 0)

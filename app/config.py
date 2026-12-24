@@ -128,7 +128,7 @@ class Config:
     # команды; при разнице ротации >= LINEUP_DELTA_MIN пишет ставку и её инверсию в CLV-трекер.
     LINEUP_PAPER_ENABLED = os.getenv("LINEUP_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
     LINEUP_DELTA_MIN = int(os.getenv("LINEUP_DELTA_MIN", "3"))
-    # Бумажная стратегия «Карточки» (botcore/cards_paper.py): ТБ/ТМ жёлтых с поправкой на судью,
+    # Бумажная стратегия «Карточки» (botcore/cards_paper.py): ТБ/ТМ карточек (жёлтые + красные),
     # линия Pinnacle, CLV к закрытию. Только журнал data/cards_paper.json, без ставок.
     CARDS_PAPER_ENABLED = os.getenv("CARDS_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
     CARDS_MIN_EDGE = float(os.getenv("CARDS_MIN_EDGE", "3"))     # %, модель × лучший кэф − 1

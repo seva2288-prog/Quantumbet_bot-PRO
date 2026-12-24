@@ -178,14 +178,16 @@ async function loadCardsBox(fid, boxId) {
     const pOver = c.pin_p_over != null ? Math.round(c.pin_p_over * 100) : null;
     const mOver = c.p_model_over != null ? Math.round(c.p_model_over * 100) : null;
     box.innerHTML = title + `
-        <div class="bm-row"><span>Основная линия</span><span><b>${c.line}</b> жёлтых</span></div>
+        <div class="bm-row"><span>Основная линия</span><span><b>${c.line}</b> карточек (ж+к)</span></div>
         <div class="bm-row"><span>Pinnacle (без маржи)</span><span>ждёт ${Number(c.pin_mu).toFixed(2)} · ТБ ${pOver ?? '—'}%</span></div>
         <div class="bm-row"><span>Модель</span><span>ждёт ${Number(c.mu).toFixed(2)} · ТБ ${mOver ?? '—'}%</span></div>
         <div class="bm-row"><span>Средние команд (10 игр)</span><span>${Number(c.team_avg).toFixed(2)}</span></div>
         <div class="bm-row"><span>Судья</span><span>${escapeHtml(c.referee || '—')} · ${fmtSigned(c.ref_eff, 2).replace('%', '')} к средней (${c.ref_n || 0} матчей)</span></div>
+        ${c.league_mean != null ? `<div class="bm-row"><span>Средняя лиги</span><span>${Number(c.league_mean).toFixed(2)}</span></div>` : ''}
+        ${c.fav != null ? `<div class="bm-row"><span>Шанс фаворита</span><span>${Math.round(c.fav * 100)}%</span></div>` : ''}
         ${c.pick ? `<div style="margin-top:6px;font-size:12px;">📝 Ставка: <b>${cardsPickText(c.pick)}</b></div>` : '<div style="margin-top:6px;font-size:11px;color:var(--text-tertiary);">Перевеса от 3% нет: ставка не записана.</div>'}
         ${c.inv ? `<div style="font-size:11px;color:var(--text-secondary);">Инверсия: ${cardsPickText(c.inv)}</div>` : ''}
-        <div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">Модель: 1.42 + 0.66 × средние команд + 0.68 × эффект судьи. Ставки только на бумаге, решение после 200 ставок с CLV.</div>`;
+        <div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">Модель: средние команд, судья, уровень лиги и сила фаворита (чем сильнее фаворит, тем меньше карточек). Ставки только на бумаге, решение после 200 ставок с CLV.</div>`;
 }
 
 async function loadPaperCards() {
@@ -198,7 +200,7 @@ async function loadPaperCards() {
     const recent = (d.picks || []).filter(p => p.source === 'paper_cards').map(p => `<div class="bm-row">
         <span>${escapeHtml(String(p.kickoff || '').slice(8, 10) + '.' + String(p.kickoff || '').slice(5, 7))} ${escapeHtml(p.home || '')} – ${escapeHtml(p.away || '')} · ${CARD_SIDE[p.side] || p.side} ${p.line} @ ${fmtOdds(p.odds)}</span>
         <span style="white-space:nowrap;"><b style="color:${signColor(p.clv)};">${fmtSigned(p.clv)}</b> ${p.result === 'win' ? '✅' : p.result === 'loss' ? '❌' : '⏳'}</span></div>`).join('');
-    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">ТБ/ТМ жёлтых с поправкой на судью: Pinnacle учитывает судью вдвое слабее, чем по истории. Ставка, если модель × лучший кэф − 1 ≥ 3%; рядом инверсия.</div>
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">ТБ/ТМ карточек (жёлтые + красные) по командам, судье, лиге и силе фаворита. Счёт начат заново после исправления формулы. Ставка, если модель × лучший кэф − 1 ≥ 3%; рядом инверсия.</div>
         <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
             <div style="height:100%;width:${Math.min(100, Math.round(s.n_clv / target * 100))}%;background:var(--emerald-400);"></div></div>
         <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${s.n_clv} из ${target} ставок с CLV до решения</div>
