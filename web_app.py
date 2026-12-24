@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -76,7 +77,9 @@ def safe_parse_int(value, default=0):
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    html = render_template('index.html')
+    # по этой метке приложение на телефоне узнаёт, что вышла новая версия (reloadIfNewVersion)
+    return Response(html, mimetype='text/html', headers={'X-App-Version': hashlib.md5(html.encode()).hexdigest()[:12]})
 
 # ============================================================
 # API МАРШРУТЫ

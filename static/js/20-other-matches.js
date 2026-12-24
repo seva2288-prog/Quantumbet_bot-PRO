@@ -1,6 +1,6 @@
 // ============================================================
 // «Лайв»: идущие матчи других лиг такими же карточками, как свои (loadOtherLive), и список
-// на весь день по странам и лигам (кнопка «Другие лиги сегодня»).
+// на весь день по странам и лигам (кнопка «Другие лиги сегодня» под карточками). Карточки список не прячет.
 // Нажатие на матч открывает карточку как в «Лайве» (счёт, таймлайн, VAR, статистика) и кэфы контор. Бот на эти матчи не ставит.
 // ============================================================
 const OM_REFRESH_MS = 20000;
@@ -37,10 +37,9 @@ function omTime(m) {
 function toggleOtherMatches() {
     omOpen = !omOpen;
     document.getElementById('otherList').style.display = omOpen ? '' : 'none';
-    document.getElementById('liveList').style.display = omOpen ? 'none' : '';
-    document.getElementById('otherLive').style.display = omOpen ? 'none' : '';
-    document.getElementById('otherLeaguesBtn').textContent = omOpen ? '← Назад к моим матчам' : '🌍 Другие лиги сегодня';
-    if (omOpen) { renderOtherMatches(); loadOtherMatches(); }
+    const btn = document.getElementById('otherLeaguesBtn');
+    btn.textContent = omOpen ? '✕ Скрыть список' : '🌍 Другие лиги сегодня';
+    if (omOpen) { renderOtherMatches(); loadOtherMatches(); btn.scrollIntoView({ behavior: 'smooth' }); }
 }
 
 // «Лайв» всегда открывается карточками. iOS не перезапускает приложение, а сворачивает его,
