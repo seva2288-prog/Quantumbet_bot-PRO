@@ -37,7 +37,7 @@ from app.llm import (
 )
 
 
-from botcore import odds_age
+from botcore import odds_age, week_matches
 from botcore.common import *  # noqa: F401,F403
 from botcore.football_api import *  # noqa: F401,F403
 from botcore.autobet import *  # noqa: F401,F403
@@ -251,7 +251,7 @@ def webhook():
                             else:
                                 send_telegram("❌ Ничего не найдено" + odds_age.skipped_note())
                         else:
-                            send_telegram("❌ Матчей нет")
+                            send_telegram("❌ Нет матчей со свежими кэфами" + week_matches.waiting_note())
                     finally:
                         search_running = False
 
@@ -647,7 +647,7 @@ def api_trigger_search():
                 else:
                     send_telegram("❌ Ничего не найдено" + odds_age.skipped_note())
             else:
-                send_telegram("❌ Матчей нет")
+                send_telegram("❌ Нет матчей со свежими кэфами" + week_matches.waiting_note())
         except Exception as e:
             logger.exception(f"❌ [APP] Ошибка поиска: {e}")
             send_telegram(f"❌ <b>Ошибка поиска:</b>\n<code>{str(e)[:300]}</code>")
@@ -697,7 +697,7 @@ def auto_search_trigger(times=None):
 
 
 def auto_search_job():
-    """Полный поиск: матчи дня + все стратегии + сигналы/CLV/автоставки.
+    """Полный поиск: матчи на неделю + все стратегии + сигналы/CLV/автоставки.
     Пропускается, если поиск уже идёт (/update или кнопка в приложении)."""
     global search_running, search_state
     if search_running:
@@ -705,12 +705,15 @@ def auto_search_job():
         return 'busy'
     search_running = True
     search_state = {'start_time': datetime.now()}
+    from botcore.routes_data import _quiet_now
     try:
-        matches = get_matches_with_factors()
+        night = _quiet_now()        # ночью в Telegram уходят только найденные ставки
+        matches = get_matches_with_factors(quiet=True) if night else get_matches_with_factors()
         top = find_top_matches_with_tm25(matches) if matches else []
         n = len(top or [])
-        send_telegram(f"🤖 <b>Автопоиск</b>: матчей {len(matches or [])}, сигналов {n}"
-                      + (odds_age.skipped_note() if matches else ''))
+        if n or not night:
+            send_telegram(f"🤖 <b>Автопоиск</b>: матчей {len(matches or [])}, сигналов {n}"
+                          + (odds_age.skipped_note() if matches else ''))
         return n
     finally:
         search_running = False

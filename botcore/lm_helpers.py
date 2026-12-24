@@ -247,10 +247,10 @@ def _persist_lm_picks(picks):
 
     with cache_lock:
         cache = storage.load_cache()
-        # сигналы включённых автоматом стратегий приходят отдельно (publish_signal) — новый поиск их не стирает
+        # прошлые ставки на ещё не сыгранные матчи остаются: поиск не предлагает их повторно
         fids = {p.get('fixture_id') for p in picks}
         keep = [m for m in cache.get('top_matches') or []
-                if m.get('auto_promoted') and m.get('fixture_id') not in fids and _is_recent(m)]
+                if m.get('fixture_id') not in fids and _is_recent(m)]
         cache['top_matches'] = picks + keep
         cache['all_analyzed'] = picks + keep
         storage.save_cache(cache)

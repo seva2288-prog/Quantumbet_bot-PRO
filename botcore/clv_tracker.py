@@ -193,6 +193,16 @@ def record_pick(match, source=None, best_bet=None, now=None):
         return False
 
 
+def update_kickoffs(match_times):
+    """Переносы: {fixture_id: 'дд.мм.гггг чч:мм' МСК} -> новое время начала у незакрытых записей."""
+    with _lock, _conn() as c:
+        for fid, mt in (match_times or {}).items():
+            kick = kickoff_from_msk(mt)
+            if kick:
+                c.execute("UPDATE clv_picks SET kickoff_utc = ? WHERE fixture_id = ? AND close_final = 0"
+                          " AND result IS NULL AND kickoff_utc <> ?", (_iso(kick), int(fid), _iso(kick)))
+
+
 def clv_by_fixture(fixture_ids):
     """{fixture_id: {'clv', 'close_odds', 'close_source', 'close_final', 'odds_taken'}} для карточек приложения.
     Если по матчу несколько записей — берём ту, где CLV уже посчитан."""

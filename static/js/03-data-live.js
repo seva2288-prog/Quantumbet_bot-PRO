@@ -125,6 +125,7 @@ async function loadBotHealth() {
                 <div><b>${q}</b><span>лимит API</span></div>
             </div>
             ${(h.warnings || []).map(w => `<div class="health-warn">⚠️ ${escapeHtml(w)}</div>`).join('')}
+            ${h.note ? `<div style="font-size:11px;color:var(--text-tertiary);margin-top:8px;">${escapeHtml(h.note)}</div>` : ''}
         </div>`;
         // служебная разбивка расхода API — в «Лаборатории», не на главной
         const lab = document.getElementById('labApiUsage');
