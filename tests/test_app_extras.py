@@ -66,6 +66,12 @@ def test_best_odds_skips_stale_top():
     assert p1['best']['odds'] == 2.0
 
 
+def test_best_odds_rows_limit():
+    data = {'all_bookmakers': {f'B{i}': {'home': 2.0 + i / 100} for i in range(10)}}
+    assert len(app_extra.best_odds(data)['selections'][0]['rows']) == app_extra.ROWS_PER_SELECTION
+    assert len(app_extra.best_odds(data, rows=25)['selections'][0]['rows']) == 10
+
+
 # ------------------------------------------------------------
 # линия Pinnacle и пуш
 # ------------------------------------------------------------

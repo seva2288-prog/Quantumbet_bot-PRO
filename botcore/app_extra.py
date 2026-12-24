@@ -28,7 +28,7 @@ EQUIVALENTS = {
 ROWS_PER_SELECTION = 6
 
 
-def best_odds(odds_data, stale_ratio=market.STALE_RATIO):
+def best_odds(odds_data, stale_ratio=market.STALE_RATIO, rows=ROWS_PER_SELECTION):
     """-> {'selections': [{selection, prob, fair_odds, source, best, rows[], edge}], ...}"""
     books = (odds_data or {}).get('all_bookmakers') or {}
     fair = market.fair_probabilities(odds_data, markets={**market.MARKETS, **market.EXTRA_MARKETS})
@@ -53,7 +53,7 @@ def best_odds(odds_data, stale_ratio=market.STALE_RATIO):
         best = next((q for q in quotes if not q.get('stale')), None)
         mkt, parts, _ = market.ALL_SELECTIONS[sel]
         p = sum(fair[mkt]['probs'][k] for k in parts) if mkt in fair else None
-        item = {'selection': sel, 'rows': quotes[:ROWS_PER_SELECTION], 'n_quotes': len(quotes),
+        item = {'selection': sel, 'rows': quotes[:rows], 'n_quotes': len(quotes),
                 'best': best,
                 'prob': round(p * 100, 1) if p else None,
                 'fair_odds': round(1 / p, 3) if p else None,
@@ -68,12 +68,12 @@ def best_odds(odds_data, stale_ratio=market.STALE_RATIO):
     return {'selections': out, 'bookmakers': len(books)}
 
 
-def best_odds_for_fixture(fixture_id, fetch=None):
+def best_odds_for_fixture(fixture_id, fetch=None, rows=ROWS_PER_SELECTION):
     from botcore import app_tools
     data = app_tools._fixture_odds(int(fixture_id), fetch)
     if not data:
         return {'error': 'у матча пока нет линии у букмекеров'}
-    return best_odds(data)
+    return best_odds(data, rows=rows)
 
 
 # ------------------------------------------------------------

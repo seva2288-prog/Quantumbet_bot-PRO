@@ -171,6 +171,7 @@ function renderBetCard(m, isActive = false) {
                         ${hasHalftime && showScore ? `<span class="bet-halftime">1-й тайм: ${htH}-${htA}</span>` : ''}
                         ${dmFinal}
                         ${hourBadge}
+                        ${typeof cardTvSlot === 'function' ? cardTvSlot(m) : ''}
                         ${favBtn}
                         ${(m.live_minute || m.live_status) && result === 'pending' && !(m.dm && DM_FINISHED.includes(m.dm.status)) ? `<span class="bet-halftime">🔴 LIVE ${m.live_status === 'HT' ? 'HT' : (m.live_minute || '') + "'"}</span>` : ''}
                     </div>
@@ -199,6 +200,7 @@ function renderBetCard(m, isActive = false) {
             </div>
             ${lmMovementHtml}
             ${typeof cardSparkHtml === 'function' ? cardSparkHtml(m) : ''}
+            ${typeof cardLadderSlot === 'function' ? cardLadderSlot(m) : ''}
             ${marketHtml}
             ${typeof cardsLineHtml === 'function' ? cardsLineHtml(m) : ''}
             ${dmHtml}

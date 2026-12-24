@@ -86,6 +86,7 @@ function renderActiveMatchesList(matches) {
         return;
     }
     container.innerHTML = matches.map(m => renderBetCard(m, true)).join('');
+    if (typeof initCardExtras === 'function') setTimeout(initCardExtras, 50);
 }
 
 // ============================================================

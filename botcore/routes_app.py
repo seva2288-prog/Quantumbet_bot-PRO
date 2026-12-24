@@ -167,7 +167,8 @@ def api_best_odds():
     if fid is None:
         return jsonify({'status': 'error', 'error': 'выберите матч'}), 400
     try:
-        res = app_extra.best_odds_for_fixture(fid)
+        # rows: сколько контор на исход (лестница цен в карточке просит все, до 25)
+        res = app_extra.best_odds_for_fixture(fid, rows=_int_arg('rows', app_extra.ROWS_PER_SELECTION, 1, 25))
     except Exception as e:
         logger.exception(f"best_odds {fid}: {e}")
         return jsonify({'status': 'error', 'error': str(e)}), 500
