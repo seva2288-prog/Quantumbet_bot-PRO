@@ -30,7 +30,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/nav-modals.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}?v=19">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}?v=21">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}?v=22">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/own-theme.css') }}?v=20">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=26">
 </head>
@@ -468,7 +468,10 @@
                 <span style="color:var(--red-400);">⚽ LIVE: <b id="liveCountLive">0</b></span>
                 <span style="color:var(--gold-400);">⏳ Скоро: <b id="liveCountSoon">0</b></span>
             </div>
+            <button class="btn btn-outline" id="otherLeaguesBtn" onclick="toggleOtherMatches()" style="width:100%;margin-top:12px;padding:10px;font-size:13px;">🌍 Другие лиги сегодня</button>
         </div>
+
+        <div id="otherList" style="display:none;"></div>
 
         <div id="liveList">
             <div class="skeleton" style="height:100px;"></div>
@@ -2265,5 +2268,6 @@
 <script src="{{ url_for('static', filename='js/17-design.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/18-iptv.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/19-cards-plus.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/20-other-matches.js') }}?v=1"></script>
 </body>
 </html>   
