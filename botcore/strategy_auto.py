@@ -63,7 +63,7 @@ STRATEGIES = {
     'lineup': {'name': 'Составы: против ротации', 'sources': ('lineup',)},
     'lineup_inv': {'name': 'Составы: инверсия', 'sources': ('lineup_inv',)},
     'dc_pair': {'name': 'Пары двойного шанса', 'sources': ('dc_pair',)},
-    'cards': {'name': 'Карточки (судья)', 'journal': 'cards', 'target': 200},
+    'cards': {'name': 'Карточки', 'journal': 'cards', 'target': 200},
     'cards_inv': {'name': 'Карточки, инверсия', 'journal': 'cards', 'target': 200},
     'live_probable': {'name': 'Вероятные исходы в лайве', 'journal': 'live', 'metric': 'roi', 'target': 100},
     'ht2': {'name': 'Камбэк фаворита (перерыв)', 'journal': 'ht2', 'metric': 'roi', 'target': 50},

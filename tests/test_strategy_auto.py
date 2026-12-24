@@ -126,7 +126,7 @@ def test_journal_strategies_use_roi(monkeypatch):
 
 def test_other_journals_are_read(monkeypatch):
     with open(cards_paper._file(), 'w') as f:
-        json.dump({'referees': {}, 'picks': [
+        json.dump({'version': cards_paper.VERSION, 'referees': {}, 'picks': [
             {'fid': 1, 'at': '2030-01-02 10:00', 'source': 'paper_cards', 'odds': 2.0, 'clv': 1.5, 'result': 'win'},
             {'fid': 1, 'at': '2030-01-02 10:00', 'source': 'paper_cards_inv', 'odds': 1.8, 'result': 'loss'}]}, f)
     with open(var_bets._file(), 'w') as f:
