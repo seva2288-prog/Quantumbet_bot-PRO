@@ -26,6 +26,8 @@ function renderMatchesPage(data) {
             (i.bet && i.bet.toLowerCase().includes(q))
         );
     }
+    // лента дат сверху: день (по умолчанию сегодня) или «Все»
+    if (typeof applyDayFilter === 'function') allItems = applyDayFilter(allItems);
     allItems = sortItems(allItems);
     const total = allItems.length;
     const limit = showAllItems ? total : ITEMS_LIMIT;
@@ -49,6 +51,7 @@ function renderMatchesPage(data) {
 
     if (viewMode === 'cards') renderCardsView(displayed);
     else renderTableView(displayed);
+    if (typeof renderDayOtherMatches === 'function') renderDayOtherMatches(displayed);
 }
 
 function renderCardsView(items) {
@@ -57,17 +60,20 @@ function renderCardsView(items) {
     tableContainer.style.display = 'none';
     container.style.display = 'block';
     if (items.length === 0) {
+        const day = typeof matchesDay !== 'undefined' && matchesDay && matchesDay !== 'all' ? matchesDay : '';
         container.innerHTML = `
             <div class="no-data">
                 <div class="emoji">📭</div>
-                <div class="title">Нет матчей</div>
-                <div class="desc">Попробуйте изменить фильтры</div>
+                <div class="title">${day ? 'Нет ставок на ' + day : 'Нет матчей'}</div>
+                <div class="desc">${day ? 'Выберите другой день в ленте сверху' : 'Попробуйте изменить фильтры'}</div>
+                ${typeof dayEmptyHint === 'function' ? dayEmptyHint() : ''}
             </div>
         `;
         return;
     }
     container.innerHTML = items.map(item => renderBetCard(item, item.is_active)).join('');
     setTimeout(initCardSwipes, 100);
+    if (typeof initCardExtras === 'function') setTimeout(initCardExtras, 50);
 }
 
 function renderTableView(items) {

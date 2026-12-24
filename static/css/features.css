@@ -149,3 +149,78 @@
 .tl-scale span{position:absolute;transform:translateX(-50%);}
 .tl-scale span:first-child{transform:none;left:0;}
 .tl-scale span:last-child{transform:none;}
+
+/* ===== Меню «Ещё»: строка бывшей шапки ===== */
+.sheet-status{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 4px 14px;margin-bottom:6px;
+  border-bottom:1px solid var(--border-color);}
+.sheet-status-left{display:flex;align-items:center;gap:10px;min-width:0;}
+.sheet-updated{font-size:11px;color:var(--text-tertiary);white-space:nowrap;}
+.sheet-status-btns{display:flex;gap:8px;}
+
+/* ===== Лента дат (вкладка «Матчи») ===== */
+.day-strip{position:sticky;top:0;z-index:50;margin:-12px -12px 12px;padding:6px 0 0;
+  background:var(--bg-primary,#0b0f14);border-bottom:1px solid var(--border-color);}
+.day-strip-scroll{display:flex;gap:2px;overflow-x:auto;scroll-behavior:smooth;padding:0 8px;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+.day-strip-scroll::-webkit-scrollbar{display:none;}
+.day-chip{flex:0 0 auto;min-width:62px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 8px 7px;
+  background:none;border:0;border-bottom:3px solid transparent;color:var(--text-secondary);cursor:pointer;font-family:inherit;}
+.day-chip .dc-top{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;}
+.day-chip .dc-date{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;}
+.day-chip .dc-n{min-height:15px;font-size:10px;font-weight:800;color:#fff;background:var(--emerald-500,#10b981);border-radius:999px;padding:0 6px;line-height:15px;}
+.day-chip .dc-n:empty{background:none;}
+.day-chip .dc-games{font-size:9px;color:var(--text-tertiary);font-weight:600;}
+.day-chip.no-games .dc-date{opacity:.55;}
+.day-chip.today .dc-top{color:var(--emerald-400);}
+.day-chip.sel{color:var(--text-primary);border-bottom-color:var(--emerald-400);}
+.day-chip.sel.today .dc-top{color:var(--emerald-400);}
+.day-chip.all{border-right:1px solid var(--border-color);margin-right:4px;}
+
+
+/* ===== Все матчи дня (из /api/week_matches) ===== */
+.wm-card{padding-bottom:6px;}
+.wm-league{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;padding:10px 2px 6px;border-top:1px solid var(--border-color);}
+.wm-league:first-of-type{border-top:0;}
+.wm-league .wm-country{font-size:10px;font-weight:700;color:var(--text-tertiary);text-transform:uppercase;}
+.wm-league .wm-n{margin-left:auto;font-size:11px;color:var(--text-tertiary);}
+.wm-row{display:flex;align-items:center;gap:10px;padding:6px 2px;font-size:12px;}
+.wm-st{width:42px;flex:0 0 42px;display:flex;flex-direction:column;align-items:center;gap:2px;font-variant-numeric:tabular-nums;}
+.wm-time{color:var(--text-secondary);font-weight:700;}
+.wm-live{color:var(--red-400);font-weight:800;font-size:11px;}
+.wm-score{font-weight:800;}
+.wm-score.live{color:var(--red-400);}
+.wm-off{font-size:9px;color:var(--text-tertiary);}
+.wm-teams{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;}
+.wm-teams div{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.wm-teams .team-logo{width:16px;height:16px;flex-basis:16px;font-size:9px;}
+.wm-bet{font-size:10px;font-weight:800;padding:2px 6px;border-radius:999px;background:rgba(16,185,129,.15);color:var(--emerald-400);}
+
+/* ===== Лестница цен контор в карточке ===== */
+.card-ladder:empty{display:none;}
+.card-ladder{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-color);}
+.lad-head{font-size:10px;color:var(--text-tertiary);display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.lad-scale{position:relative;height:34px;margin:4px 6px 2px;}
+.lad-track{position:absolute;left:0;right:0;top:15px;height:3px;border-radius:999px;background:rgba(148,163,184,.25);}
+.lad-dot{position:absolute;top:11px;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:#94a3b8;
+  border:2px solid var(--bg-card,#111);box-sizing:border-box;}
+.lad-dot.good{background:var(--emerald-400);}
+.lad-dot.sharp{background:#60a5fa;}
+.lad-fair{position:absolute;top:8px;width:2px;height:17px;margin-left:-1px;background:var(--text-tertiary);border-radius:1px;}
+.lad-take{position:absolute;top:6px;height:21px;margin-left:-1px;border-left:2px dashed var(--emerald-400);}
+.lad-lbl{position:absolute;font-size:9px;font-weight:700;white-space:nowrap;transform:translateX(-50%);}
+.lad-lbl-take{top:-6px;color:var(--emerald-400);}
+.lad-lbl-fair{top:26px;color:var(--text-tertiary);}
+.lad-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;}
+.lad-chip{font-size:10px;padding:2px 7px;border-radius:999px;border:1px solid var(--border-color);color:var(--text-tertiary);font-variant-numeric:tabular-nums;}
+.lad-chip b{color:var(--text-secondary);}
+.lad-chip.good{border-color:rgba(52,211,153,.5);color:var(--emerald-400);background:rgba(52,211,153,.08);}
+.lad-chip.good b{color:var(--emerald-400);}
+.lad-chip.sharp{border-color:rgba(96,165,250,.5);color:#60a5fa;}
+.lad-chip.sharp b{color:#60a5fa;}
+.lad-note{font-size:9px;color:var(--text-tertiary);margin-top:4px;}
+
+/* ===== Кнопка 📺 на карточке ===== */
+.card-tv:empty{display:none;}
+.tv-btn{border:1px solid rgba(96,165,250,.45);background:rgba(96,165,250,.12);border-radius:999px;padding:1px 8px;font-size:12px;
+  line-height:18px;cursor:pointer;}
+body.own-ui .day-strip{background:var(--own-bg) !important;}
+body.own-ui .lad-dot{border-color:var(--own-surface);}

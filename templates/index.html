@@ -30,7 +30,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/nav-modals.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}?v=19">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}?v=20">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}?v=21">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/own-theme.css') }}?v=20">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=26">
 </head>
@@ -65,22 +65,7 @@
      ============================================================ -->
 <div class="container">
 
-    <!-- HEADER -->
-    <header class="header">
-        <div class="header-left">
-            <div class="header-title">💎 Quantum Tracker</div>
-            <div class="header-subtitle" id="lastUpdate">Обновление...</div>
-        </div>
-        <div class="header-controls">
-            <div class="status-pill">
-                <span class="status-dot"></span>
-                <span id="statusText">Live</span>
-            </div>
-            <button class="icon-btn" onclick="cycleTheme()" id="themeBtn" title="Тема">🌙</button>
-            <button class="icon-btn" onclick="refreshData()" title="Обновить">🔄</button>
-            <button class="icon-btn" onclick="openSettings()" title="Настройки">⚙️</button>
-        </div>
-    </header>
+    <!-- Шапки нет: статус, тема, обновление и настройки — в меню «Ещё» (обновить можно и потянув экран вниз) -->
 
 <!-- ============================================================ -->
 <!-- КОНЕЦ ЧАСТИ 1/3 — ПРОДОЛЖЕНИЕ В ЧАСТИ 2/3 (HTML-страницы)      -->
@@ -268,6 +253,9 @@
          ============================================================ -->
     <div id="page-matches" class="page">
 
+        <!-- лента дат как в Майскоре: неделя назад и вперёд, прокручивается вбок -->
+        <div id="dayStrip" class="day-strip"></div>
+
         <div class="card">
             <div class="card-header">
                 <h2>🎯 Все ставки</h2>
@@ -351,6 +339,7 @@
                 </button>
             </div>
         </div>
+        <div id="dayOtherMatches"></div>
     </div>
 
     <!-- ============================================================
@@ -1852,6 +1841,19 @@
         <div class="bottom-sheet-handle"></div>
         <div class="bottom-sheet-title">Меню</div>
 
+        <!-- бывшая шапка: статус бота, время обновления, тема, обновить, настройки -->
+        <div class="sheet-status">
+            <div class="sheet-status-left">
+                <div class="status-pill"><span class="status-dot"></span><span id="statusText">Live</span></div>
+                <span class="sheet-updated" id="lastUpdate">Обновление...</span>
+            </div>
+            <div class="sheet-status-btns">
+                <button class="icon-btn" onclick="cycleTheme()" id="themeBtn" title="Тема">🌙</button>
+                <button class="icon-btn" onclick="closeMoreMenu(); refreshData()" title="Обновить">🔄</button>
+                <button class="icon-btn" onclick="closeMoreMenu(); setTimeout(openSettings, 200)" title="Настройки">⚙️</button>
+            </div>
+        </div>
+
         <button class="sheet-item" onclick="openFromMore('tools')">
             <span class="sheet-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h4"/></svg></span>
             <div>
@@ -2247,9 +2249,9 @@
 <script src="{{ url_for('static', filename='js/01-core.js') }}?v=24"></script>
 <script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=30"></script>
-<script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=25"></script>
-<script src="{{ url_for('static', filename='js/05-cards.js') }}?v=28"></script>
-<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=28"></script>
+<script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=26"></script>
+<script src="{{ url_for('static', filename='js/05-cards.js') }}?v=29"></script>
+<script src="{{ url_for('static', filename='js/06-matches.js') }}?v=29"></script>
 <script src="{{ url_for('static', filename='js/07-snapshots.js') }}?v=26"></script>
 <script src="{{ url_for('static', filename='js/08-analytics.js') }}?v=25"></script>
 <script src="{{ url_for('static', filename='js/09-x2.js') }}?v=24"></script>
@@ -2262,5 +2264,6 @@
 <script src="{{ url_for('static', filename='js/16-extras.js') }}?v=8"></script>
 <script src="{{ url_for('static', filename='js/17-design.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/18-iptv.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/19-cards-plus.js') }}?v=1"></script>
 </body>
 </html>   
