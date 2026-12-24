@@ -257,7 +257,7 @@ function renderDayStrip(counts, total) {
         <span class="dc-n">${n ? n : ''}</span>${games ? `<span class="dc-games">${games} матч.</span>` : ''}</button>`;
     const all = weekData && weekData.ok ? weekData.counts : {};
     const days = dayStripDays().map(d => chip(d.key, d.wd, d.key, counts[d.key] || 0,
-        (d.offset === 0 ? 'today' : '') + (weekData && weekData.ok && !all[d.key] ? ' no-games' : ''), all[d.key]));
+        (d.offset === 0 ? 'today' : '') + (weekData && weekData.ok && !all[d.key] && !weekData.failed.has(d.key) ? ' no-games' : ''), all[d.key]));
     box.innerHTML = `<div class="day-strip-scroll">${chip('all', 'Все', 'дни', total, 'all')}${days.join('')}</div>`;
     const sc = box.querySelector('.day-strip-scroll');
     if (keepX !== null && !box._needCenter) { sc.style.scrollBehavior = 'auto'; sc.scrollLeft = keepX; sc.style.scrollBehavior = ''; return; }
@@ -329,7 +329,9 @@ async function loadWeekMatches() {
         (d.matches || []).forEach(m => { const k = isoToDayKey(m.date); (byDate[k] = byDate[k] || []).push(m); });
         (d.dates || []).forEach(x => { counts[isoToDayKey(x.date)] = x.matches || 0; });
     }
-    weekData = { at: Date.now(), ok: !!(d && d.status === 'ok'), byDate, counts };
+    // failed_dates: API не ответил по дню — это не «матчей нет», такой день не гасим
+    const failed = new Set(((d && d.failed_dates) || []).map(isoToDayKey));
+    weekData = { at: Date.now(), ok: !!(d && d.status === 'ok'), byDate, counts, failed };
     if (weekData.ok && typeof currentPage !== 'undefined' && currentPage === 'matches') renderMatchesPage();
 }
 
