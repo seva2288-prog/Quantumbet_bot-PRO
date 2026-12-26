@@ -463,10 +463,11 @@
             <div style="font-size:11px;color:var(--text-tertiary);">
                 Матчи со <b>ставкой бота</b>, <b>вашей ставкой</b> или <b>лайв-сигналом ✅</b>: идущие и в ближайшие 2 часа. Автообновление каждые <b>20 сек</b>.
             </div>
-            <div id="liveStats" style="display:flex;gap:12px;margin-top:10px;font-size:11px;">
+            <div id="liveStats" style="display:flex;flex-wrap:wrap;gap:6px 9px;margin-top:10px;font-size:11px;white-space:nowrap;">
                 <span>🎯 <b id="liveCountAll">0</b> матчей</span>
                 <span style="color:var(--red-400);">⚽ LIVE: <b id="liveCountLive">0</b></span>
                 <span style="color:var(--gold-400);">⏳ Скоро: <b id="liveCountSoon">0</b></span>
+                <span role="button" onclick="scrollToOtherLive()" style="color:var(--emerald-400);cursor:pointer;">🌍 Другие лиги: <b id="liveCountOther">…</b></span>
             </div>
         </div>
 
@@ -2270,6 +2271,6 @@
 <script src="{{ url_for('static', filename='js/17-design.js') }}?v=2"></script>
 <script src="{{ url_for('static', filename='js/18-iptv.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/19-cards-plus.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='js/20-other-matches.js') }}?v=4"></script>
+<script src="{{ url_for('static', filename='js/20-other-matches.js') }}?v=5"></script>
 </body>
 </html>   
