@@ -20,6 +20,13 @@ from datetime import datetime, timezone
 # и даты, но свой сохранённый ответ. Второй пояс нужен, если и первый ответ оказался старым.
 SEARCH_TIMEZONES = ('Atlantic/Reykjavik', 'Africa/Abidjan')
 
+# Линию одного матча (закрытие CLV, проверка кэфа) спрашивают каждые 10 минут, и один и тот же
+# запрос застревал на старом ответе: 26.12.2026 в 19:50 МСК он отдавал 15:05 вместо 19:02.
+# Поэтому пояс меняется каждые 30 минут; круг из 8 поясов (4 часа) длиннее жизни ответа (3 часа).
+FIXTURE_TIMEZONES = ('Africa/Accra', 'Africa/Dakar', 'Africa/Bamako', 'Africa/Banjul',
+                     'Africa/Conakry', 'Africa/Freetown', 'Africa/Lome', 'Africa/Monrovia')
+FIXTURE_TZ_SLOT_MIN = 30
+
 FMT = '%Y-%m-%d %H:%M:%S'
 
 # итог последнего поиска рыночных стратегий: сколько матчей пропущено из-за старой линии
@@ -63,6 +70,12 @@ def updated_at(odds_data):
 def _utc(now=None):
     now = now or datetime.now(timezone.utc)
     return now.astimezone(timezone.utc).replace(tzinfo=None) if now.tzinfo else now
+
+
+def fixture_timezone(now=None):
+    """Пояс для запроса линии одного матча в текущие полчаса."""
+    minutes = int((_utc(now) - datetime(1970, 1, 1)).total_seconds() // 60)
+    return FIXTURE_TIMEZONES[minutes // FIXTURE_TZ_SLOT_MIN % len(FIXTURE_TIMEZONES)]
 
 
 def is_stale(odds_data, now=None, max_age_min=None):
