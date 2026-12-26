@@ -550,14 +550,14 @@ class FootballAPI:
         return None
 
     @timing_decorator()
-    def get_odds_batch_for_league(self, league_id, date):
+    def get_odds_batch_for_league(self, league_id, date, timezone_name=None):
         """Кэфы всех матчей лиги на дату (с пагинацией: /odds отдаёт ~10 матчей на страницу)."""
-        cache_key = f"odds_batch_{league_id}_{date}"
+        cache_key = f"odds_batch_{league_id}_{date}" + (f"_{timezone_name}" if timezone_name else '')
         cached = self.cache.get(cache_key, data_type='odds')
         if cached is not None:
             return cached
         try:
-            result = self.get_odds_fresh_for_league(league_id, date)
+            result = self.get_odds_fresh_for_league(league_id, date, timezone_name)
             if not result:
                 logger.warning(f"⚠️ API вернул 0 кэфов для лиги {league_id} на {date}")
             else:
@@ -568,15 +568,17 @@ class FootballAPI:
             logger.error(f"Ошибка batch-кэфов {league_id}: {e}")
             return {}
 
-    def get_odds_fresh_for_league(self, league_id, date):
+    def get_odds_fresh_for_league(self, league_id, date, timezone_name=None):
         """Свежие кэфы лиги на дату БЕЗ кэша и с пагинацией
-        (/odds отдаёт ~10 матчей на страницу). -> {fixture_id: odds_dict}"""
+        (/odds отдаёт ~10 матчей на страницу). -> {fixture_id: odds_dict}
+        timezone_name — часовой пояс запроса (см. odds_age.SEARCH_TIMEZONES)."""
+        extra = {'timezone': timezone_name} if timezone_name else {}
         result = {}
         page = 1
         while page <= 10:
             data = self._make_request('/odds', {
                 'league': league_id, 'season': Config.USE_SEASON,
-                'date': date, 'page': page,
+                'date': date, 'page': page, **extra,
             })
             if not data or 'response' not in data:
                 break

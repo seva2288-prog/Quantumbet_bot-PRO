@@ -66,7 +66,7 @@ def test_search_takes_far_matches_only_with_fresh_odds(monkeypatch):
     odds = {1: {'best_odds': 2, 'updated_at': ago(20)}, 2: {'best_odds': 2, 'updated_at': ago(600)}}
     batches, forms = [], []
     monkeypatch.setattr(odds_matches.football_api, 'get_odds_batch_for_league',
-                        lambda lid, d: batches.append((lid, d)) or odds)
+                        lambda lid, d, tz=None: batches.append((lid, d)) or odds)
     monkeypatch.setattr(odds_matches.football_api, 'get_form', lambda t: forms.append(t) or {})
     monkeypatch.setattr(odds_matches.football_api, 'get_injuries', lambda t: [])
     monkeypatch.setattr(odds_matches, 'send_telegram', lambda *a, **k: 1 / 0)      # quiet: без сообщений

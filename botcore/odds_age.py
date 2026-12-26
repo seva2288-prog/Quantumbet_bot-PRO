@@ -13,6 +13,13 @@ API-Football обновляет предматчевую линию не пос�
 import math
 from datetime import datetime, timezone
 
+# API-Football хранит ответ /odds на каждый набор параметров около 3 часов: по обычному запросу
+# (его каждые 20 минут шлёт line_watch) линия, обновлённая в 15:05 МСК, может быть видна только
+# в 17:00. 26.12.2026 поиск в 15:40 так получил по АПЛ кэфы 11:05, хотя в API уже были 15:05.
+# Поэтому поиск спрашивает линию отдельным запросом: пояса без сдвига от UTC дают те же матчи
+# и даты, но свой сохранённый ответ. Второй пояс нужен, если и первый ответ оказался старым.
+SEARCH_TIMEZONES = ('Atlantic/Reykjavik', 'Africa/Abidjan')
+
 FMT = '%Y-%m-%d %H:%M:%S'
 
 # итог последнего поиска рыночных стратегий: сколько матчей пропущено из-за старой линии
@@ -66,6 +73,15 @@ def is_stale(odds_data, now=None, max_age_min=None):
         from app.config import Config
         max_age_min = getattr(Config, 'ODDS_MAX_AGE_MIN', 75)
     return max_age_min > 0 and (_utc(now) - upd).total_seconds() > max_age_min * 60
+
+
+def newest(a, b):
+    """Две линии лиги {fixture_id: odds} -> по каждому матчу более поздняя."""
+    out = dict(a or {})
+    for fid, o in (b or {}).items():
+        if fid not in out or (o.get('updated_at') or '') > (out[fid].get('updated_at') or ''):
+            out[fid] = o
+    return out
 
 
 def min_odds(fair_odds, min_edge_pct=None):
