@@ -188,6 +188,7 @@ async function loadOtherLive() {
     const box = document.getElementById('otherLive');
     if (!box) return;
     if (d.status !== 'ok') {
+        if (!otherLiveData) document.getElementById('liveCountOther').textContent = '—';
         if (!otherLiveData) box.innerHTML = `<div class="om-hint" style="text-align:center;">Другие лиги: ${escapeHtml(d.error || 'ошибка загрузки')}</div>`;
         return;
     }
@@ -207,9 +208,15 @@ function toggleOtherLiveVar(on) {
     renderOtherLive();
 }
 
+// счётчик «Другие лиги» в верхней строке: нажатие ведёт к карточкам
+function scrollToOtherLive() {
+    document.getElementById(otherLiveCount() ? 'otherLive' : 'otherLeaguesBtn').scrollIntoView({ behavior: 'smooth' });
+}
+
 function renderOtherLive() {
     const box = document.getElementById('otherLive');
     if (!box || !otherLiveData) return;
+    document.getElementById('liveCountOther').textContent = otherLiveData.length;
     if (!otherLiveData.length) { box.innerHTML = ''; return; }
     const withVar = otherLiveData.filter(m => m.league_var || (m.events || []).some(e => e.kind === 'var' || e.kind === 'var_other'));
     const shown = otherLiveVarOnly ? withVar : otherLiveData;
