@@ -230,10 +230,11 @@ def clv_by_fixture(fixture_ids):
 # ------------------------------------------------------------
 # 2. закрывающая линия
 # ------------------------------------------------------------
-def fetch_fixture_odds(fixture_id):
-    """Свежая линия матча из API-Football (без кэша) в формате _extract_best_odds."""
+def fetch_fixture_odds(fixture_id, now=None):
+    """Свежая линия матча из API-Football в формате _extract_best_odds (мимо старых ответов API)."""
     from botcore.football_api import football_api
-    data = football_api._make_request('/odds', {'fixture': fixture_id})
+    data = football_api._make_request(
+        '/odds', {'fixture': fixture_id, 'timezone': odds_age.fixture_timezone(now)})
     books = []
     for item in (data or {}).get('response') or []:
         books.extend(item.get('bookmakers') or [])

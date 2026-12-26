@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Возраст кэфов, «брать от», расписание автопоиска и честное закрытие CLV. Без сети."""
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -139,3 +140,17 @@ def test_timezone_goes_to_api_and_cache_key(monkeypatch):
     api.get_odds_batch_for_league(39, '2026-12-23')
     api.get_odds_batch_for_league(39, '2026-12-23', 'Atlantic/Reykjavik')
     assert 'timezone' not in sent[0] and sent[1]['timezone'] == 'Atlantic/Reykjavik'
+
+
+def test_fixture_line_changes_timezone(monkeypatch):
+    from botcore.football_api import football_api
+    sent = []
+    monkeypatch.setattr(football_api, '_make_request', lambda e, p=None: sent.append(p['timezone']) or {
+        'response': [{'fixture': {'id': 7, 'timestamp': 1}, 'update': '2026-12-23T12:05:00+00:00',
+                      'bookmakers': [{'name': 'Pinnacle', 'bets': []}]}]})
+    for i in range(8):
+        got = ct.fetch_fixture_odds(7, NOW + timedelta(minutes=30 * i))
+    assert got['updated_at'] == '2026-12-23 12:05:00' and got['kickoff_ts'] == 1
+    assert len(set(sent)) == 8   # повтор только через 4 часа, когда старый ответ API уже истёк
+    assert odds_age.fixture_timezone(NOW) == odds_age.fixture_timezone(NOW + timedelta(minutes=10))
+    assert all(datetime(2026, m, 1, tzinfo=ZoneInfo(z)).utcoffset() == timedelta(0) for z in sent for m in (1, 7))
