@@ -111,3 +111,31 @@ def test_schedule_times():
     b = trig.get_next_fire_time(a, a + timedelta(minutes=1))
     assert (a.hour, a.minute, b.hour, b.minute) == (11, 40, 21, 10)
     assert routes_search.auto_search_trigger().get_next_fire_time(None, NOW)
+
+
+def test_search_asks_again_when_answer_is_old(monkeypatch):
+    from botcore import odds_matches
+    asked = []
+    old, new = odds(NOW - timedelta(hours=4)), odds(NOW - timedelta(minutes=30))
+    first, second = odds_age.SEARCH_TIMEZONES
+
+    def batch(lid, day, tz=None):
+        asked.append(tz)
+        return {1: old, 2: new} if tz == first else {1: new}
+    monkeypatch.setattr(odds_matches.football_api, 'get_odds_batch_for_league', batch)
+    got = odds_matches._fetch_league_odds(39, '2026-12-23', NOW)
+    assert got == {1: new, 2: new} and asked == [first, second]
+    asked.clear()
+    assert odds_matches._fetch_league_odds(39, '2026-12-28', NOW)[1] is old and asked == [first]   # дальний день
+
+
+def test_timezone_goes_to_api_and_cache_key(monkeypatch):
+    api = FootballAPI()
+    api.clear_cache()
+    sent = []
+    monkeypatch.setattr(api, '_make_request', lambda e, p=None: sent.append(p) or {
+        'response': [{'fixture': {'id': 7}, 'update': '2026-12-23T12:05:00+00:00',
+                      'bookmakers': [{'name': 'Pinnacle', 'bets': []}]}], 'paging': {'total': 1}})
+    api.get_odds_batch_for_league(39, '2026-12-23')
+    api.get_odds_batch_for_league(39, '2026-12-23', 'Atlantic/Reykjavik')
+    assert 'timezone' not in sent[0] and sent[1]['timezone'] == 'Atlantic/Reykjavik'

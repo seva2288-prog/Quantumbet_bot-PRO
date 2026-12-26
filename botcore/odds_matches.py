@@ -444,6 +444,19 @@ def get_matches_with_factors(quiet=False):
 _search_odds = {'run': None, 'odds': {}}
 
 
+def _fetch_league_odds(league_id, utc_day, now=None):
+    """Линия лиги для поиска мимо старых ответов API-Football (odds_age.SEARCH_TIMEZONES).
+    Второй запрос — только для ближайших дней: дальние матчи API обновляет раз в сутки."""
+    from botcore import odds_age
+    now = now or datetime.now(timezone.utc)
+    first, second = odds_age.SEARCH_TIMEZONES
+    odds = football_api.get_odds_batch_for_league(league_id, utc_day, first) or {}
+    near = utc_day <= (now + timedelta(days=1)).strftime('%Y-%m-%d')
+    if near and any(odds_age.is_stale(o, now) for o in odds.values()):
+        odds = odds_age.newest(odds, football_api.get_odds_batch_for_league(league_id, utc_day, second))
+    return odds
+
+
 def _league_odds(league_id, utc_day, run):
     """Кэфы лиги на день (UTC), один запрос на пару за поиск run. -> {fixture_id: odds}"""
     if _search_odds['run'] != run:
@@ -451,7 +464,7 @@ def _league_odds(league_id, utc_day, run):
     key = (league_id, utc_day)
     if key not in _search_odds['odds']:
         try:
-            _search_odds['odds'][key] = football_api.get_odds_batch_for_league(league_id, utc_day) or {}
+            _search_odds['odds'][key] = _fetch_league_odds(league_id, utc_day)
         except Exception as e:
             logger.debug(f"batch odds {league_id}: {e}")
             _search_odds['odds'][key] = {}
