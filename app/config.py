@@ -107,6 +107,8 @@ class Config:
     VAR_BETS_ENABLED = os.getenv("VAR_BETS_ENABLED", "true").lower() in ("1", "true", "yes")
     VAR_PUSH_ENABLED = os.getenv("VAR_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
     # Сообщение админу о красной карточке в 1-м тайме, все лайв-матчи
+    # «Лишний гол на табло»: гол А отменён по VAR, потом забила Б -> «проверь табло Фонбета» (botcore/phantom_score.py)
+    PHANTOM_PUSH_ENABLED = os.getenv("PHANTOM_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
     RED_PUSH_ENABLED = os.getenv("RED_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
     VAR_CHECK_SECONDS = int(os.getenv("VAR_CHECK_SECONDS", os.getenv("VAR_ALERT_SECONDS", "30")))
     MARKET_MAX_PICKS = int(os.getenv("MARKET_MAX_PICKS", "10"))

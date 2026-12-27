@@ -293,6 +293,8 @@ def var_bets_job(request=None, parse_live=None, now=None):
     from botcore import strategy_auto
     push_on = getattr(Config, 'VAR_PUSH_ENABLED', True)
     red_on = getattr(Config, 'RED_PUSH_ENABLED', True)
+    phantom_on = getattr(Config, 'PHANTOM_PUSH_ENABLED', True)
+    from botcore import phantom_score
     now = now or datetime.utcnow()
     data = _load()
     live_state, bets = data['live'], data['bets']
@@ -367,6 +369,10 @@ def var_bets_job(request=None, parse_live=None, now=None):
         if red_on:
             _queue_reds(rec, f, events, score, el, short)
         _send_pushes(rec)
+        try:   # «лишний гол на табло»: отмена у А, потом гол Б (botcore/phantom_score.py)
+            phantom_score.on_live(rec, f, found, score, el, short, now, fetch_odds, push_on=phantom_on)
+        except Exception as e:
+            logger.warning(f"phantom_score {fid}: {e}")
 
         for ev, p in found:
             if short != '1H':
@@ -439,6 +445,11 @@ def var_bets_job(request=None, parse_live=None, now=None):
                     elif short in _DEAD:
                         b['status'] = 'void'
 
+    try:
+        phantom_score.settle(request, now, set(live_by_fid))
+    except Exception as e:
+        logger.warning(f"phantom_score settle: {e}")
+
     cutoff = (now - timedelta(hours=KEEP_HOURS)).isoformat(timespec='seconds')
     for fid in [k for k, v in live_state.items() if (v.get('seen') or '') < cutoff]:
         live_state.pop(fid, None)
@@ -509,10 +520,17 @@ def format_report(rep):
 
 def send_weekly_report():
     from botcore import ops_digest
+    from botcore import phantom_score
     rep = build_report(60)
-    if not rep['n'] and not rep['pending']:
+    ph = phantom_score.build_report(60)
+    parts = []
+    if rep['n'] or rep['pending']:
+        parts.append(format_report(rep))
+    if ph['n'] or ph['pending']:
+        parts.append(phantom_score.format_report(ph))
+    if not parts:
         return False
-    text = format_report(rep)
+    text = '\n\n'.join(parts)
     try:
         from botcore import app_tools
         app_tools.add_review(text, kind='report', title='Отмена гола: ТБ/ТМ')
