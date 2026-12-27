@@ -488,27 +488,57 @@ function toggleLiveAll() {
     updateLiveNavBadge();
 }
 
+// Переключатель в шапке «Лайва»: all — всё подряд, live — идут, soon — скоро, other — другие лиги.
+// Автообновление выбор не сбрасывает.
+let liveTab = 'all';
+
+function liveInTab(m) {
+    if (liveTab === 'live') return !!m.is_live;
+    if (liveTab === 'soon') return !m.is_live && !m.is_final;
+    return true;
+}
+
+function setLiveTab(tab) {
+    if (tab !== liveTab && typeof closeOtherMatches === 'function') closeOtherMatches();
+    liveTab = tab;
+    document.querySelectorAll('#liveTabs .live-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
+    const withOther = tab === 'all' || tab === 'other';
+    show('liveList', tab !== 'other');
+    show('otherLive', withOther);
+    show('otherLeaguesBtn', withOther);
+    if (liveData.length) renderLive();      // до первой загрузки на экране остаются заглушки
+    if (typeof renderOtherLive === 'function') renderOtherLive();
+}
+
 function renderLive() {
     const container = document.getElementById('liveList');
     if (!container) return;
 
-    const shown = liveVisible();
-    const hidden = liveData.length - liveData.filter(liveIsRelevant).length;
+    const visible = liveVisible();
+    const liveCount = visible.filter(m => m.is_live).length;
+    const soonCount = visible.filter(m => !m.is_live && !m.is_final).length;
+    const inTab = liveData.filter(liveInTab);      // вместе со скрытыми матчами без ставок
+    const hidden = inTab.filter(m => !liveIsRelevant(m)).length;
+    const shown = visible.filter(liveInTab);
     const total = shown.length;
-    const liveCount = shown.filter(m => m.is_live).length;
-    const soonCount = shown.filter(m => !m.is_live && !m.is_final).length;
 
     const elAll = document.getElementById('liveCountAll');
     const elLive = document.getElementById('liveCountLive');
     const elSoon = document.getElementById('liveCountSoon');
-    if (elAll) elAll.textContent = total;
+    if (elAll) elAll.textContent = visible.length;
     if (elLive) elLive.textContent = liveCount;
     if (elSoon) elSoon.textContent = soonCount;
 
     const toggle = (liveShowAll || hidden > 0) ? `<div style="text-align:center;margin:4px 0 12px;">
         <button class="btn btn-outline" onclick="toggleLiveAll()" style="padding:6px 14px;font-size:12px;">
-            ${liveShowAll ? '🎯 Только мои матчи' : `📋 Все матчи (${liveData.length})`}</button></div>` : '';
+            ${liveShowAll ? '🎯 Только мои матчи' : `📋 Все матчи (${inTab.length})`}</button></div>` : '';
 
+    if (total === 0 && liveTab !== 'all') {
+        const what = liveTab === 'live' ? 'Сейчас не идёт ни один матч' : 'В ближайшие 2 часа нет матчей';
+        container.innerHTML = `<div class="om-hint" style="text-align:center;margin:14px 0;">${what}${inTab.length ? ' со ставками' : ''}</div>` + toggle;
+        return;
+    }
     if (total === 0 && typeof otherLiveCount === 'function' && otherLiveCount() > 0) {
         // ниже идут матчи других лиг: большая заглушка только отодвинула бы их вниз
         container.innerHTML = `<div style="text-align:center;font-size:12px;color:var(--text-tertiary);margin:10px 0;">В ваших лигах сейчас нет ${liveData.length ? 'матчей со ставками' : 'матчей'}</div>` + toggle;

@@ -208,16 +208,18 @@ function toggleOtherLiveVar(on) {
     renderOtherLive();
 }
 
-// счётчик «Другие лиги» в верхней строке: нажатие ведёт к карточкам
-function scrollToOtherLive() {
-    document.getElementById(otherLiveCount() ? 'otherLive' : 'otherLeaguesBtn').scrollIntoView({ behavior: 'smooth' });
-}
-
 function renderOtherLive() {
     const box = document.getElementById('otherLive');
-    if (!box || !otherLiveData) return;
+    if (!box) return;
+    if (!otherLiveData) {
+        if (liveTab === 'other' && !box.innerHTML) box.innerHTML = '<div class="skeleton" style="height:100px;"></div>';
+        return;
+    }
     document.getElementById('liveCountOther').textContent = otherLiveData.length;
-    if (!otherLiveData.length) { box.innerHTML = ''; return; }
+    if (!otherLiveData.length) {
+        box.innerHTML = liveTab === 'other' ? '<div class="om-hint" style="text-align:center;margin:14px 0;">В других лигах сейчас никто не играет</div>' : '';
+        return;
+    }
     const withVar = otherLiveData.filter(m => m.league_var || (m.events || []).some(e => e.kind === 'var' || e.kind === 'var_other'));
     const shown = otherLiveVarOnly ? withVar : otherLiveData;
     box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 2px 8px;">
