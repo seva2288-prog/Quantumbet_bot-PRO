@@ -8,7 +8,7 @@ from botcore.common import app, logger
 
 __all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
            'api_reviews', 'api_late85_signals', 'api_line_history', 'api_line_alerts', 'api_lineups',
-           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets',
+           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets', 'api_var_pushes',
            'api_strategies', 'api_week_matches', 'api_other_matches', 'api_other_match', 'api_other_live']
 
 
@@ -300,6 +300,13 @@ def api_var_bets():
     rep = var_bets.build_report(_int_arg('days', 60, 1, 365))
     rep['text'] = var_bets.format_report(rep)
     return jsonify({'status': 'ok', **rep})
+
+
+@app.route('/api/var_pushes', methods=['GET'])
+def api_var_pushes():
+    """Журнал уведомлений об отмене гола (оба тайма) и красных: найдено / отправлено в Telegram."""
+    from botcore import var_bets
+    return jsonify({'status': 'ok', **var_bets.push_log(_int_arg('days', 7, 1, 60))})
 
 
 @app.route('/api/cards_paper', methods=['GET'])

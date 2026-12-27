@@ -283,3 +283,37 @@ def test_red_push_can_be_disabled(pushes, monkeypatch):
     api.live = [fx(1, 21, 0, 0, events=[red_ev(21)])]
     run(api)
     assert pushes == []
+
+
+def test_push_log_both_halves_and_stoppage(pushes):
+    api = Api()
+    api.live = [fx(1, 20, 0, 0, events=[]), fx(2, 88, 1, 1, events=[], short='2H')]
+    run(api)
+    late = {'time': {'elapsed': 90, 'extra': 4}, 'team': {'id': 2, 'name': 'Kilmarnock'},
+            'player': {'name': 'X'}, 'type': 'Var', 'detail': 'Goal Disallowed - handball'}
+    api.live = [fx(1, 21, 0, 0, events=[var_ev(21)]), fx(2, 90, 1, 1, events=[late], short='2H')]
+    run(api, now=T0 + timedelta(minutes=1))
+    assert len(pushes) == 2
+    log = vb._load()['log']
+    assert {(e['fixture_id'], e['half'], e['minute'], e['sent']) for e in log} == {
+        ('1', '1', "21'", True), ('2', '2', "90+4'", True)}
+    rep = vb.push_log(days=3650)
+    assert rep['summary'] == {'var_1': {'found': 1, 'sent': 1}, 'var_2': {'found': 1, 'sent': 1}}
+    run(api, now=T0 + timedelta(minutes=2))
+    assert len(vb._load()['log']) == 2          # повторно не пишет
+
+
+def test_push_log_marks_failed_send(monkeypatch):
+    from botcore import app_tools
+    monkeypatch.setattr(app_tools, 'notify_admin_plain', lambda text: False)
+    api = Api()
+    api.live = [fx(1, 60, 0, 0, events=[var_ev(60)], short='2H')]
+    for _ in range(4):
+        run(api)
+    e = vb._load()['log'][0]
+    assert e['sent'] is False and e['tries'] == vb.PUSH_TRIES and e['half'] == '2'
+
+
+def test_half_of():
+    assert vb.half_of('2H', 45) == '1'      # 45+2 первого тайма, увиденная уже во 2-м
+    assert vb.half_of('2H', 90) == '2' and vb.half_of('ET', 105) == 'ET' and vb.half_of('1H', 30) == '1'

@@ -20,6 +20,8 @@
      Если кэфов сразу нет (линию часто закрывают на время VAR), пробует ещё ODDS_TRIES проходов
      (~2.5 мин). Ставка без кэфа считается по проходимости, но в ROI не входит;
   3. в перерыве (или позже, если матч уже ушёл из лайва) рассчитывает по счёту 1-го тайма.
+Журнал уведомлений (data['log']): каждая найденная отмена гола (любой тайм) и красная 1-го тайма
+с отметкой, ушло ли сообщение в Telegram. GET /api/var_pushes?days=7.
 Одна запись на матч (ставим только в 1-м тайме); повторно одну отмену не записывает; старые отмены у впервые увиденного матча (после деплоя) пропускает.
 Данные: var_bets.json на диске Render. Отчёт: GET /api/var_bets, вкладка «Бумага», по понедельникам в Telegram.
 """
@@ -31,13 +33,14 @@ from threading import Lock
 from botcore.common import DATA_DIR, logger
 
 __all__ = ['var_bets_job', 'is_goal_cancel', 'build_report', 'format_report',
-           'send_weekly_report', 'set_path', 'MARKETS']
+           'send_weekly_report', 'set_path', 'MARKETS', 'push_log', 'half_of']
 
 FRESH_MINUTES = 3        # у впервые увиденного матча берём только отмены за последние N минут
 KEEP_HOURS = 6           # сколько хранить состояние лайв-матча после последнего появления
 ODDS_TRIES = 6           # сколько проходов ждать лайв-кэфы после отмены (×30 с)
 SETTLE_EVERY_MIN = 5     # как часто проверять итоги ушедших из лайва матчей
 PUSH_TRIES = 3           # сколько проходов пытаться отправить уведомление
+LOG_DAYS, LOG_MAX = 60, 2000   # журнал уведомлений: сколько дней и записей хранить
 TARGET = 50              # отмен с кэфами до первых выводов
 _FINISHED = ('FT', 'AET', 'PEN')
 _DEAD = ('PST', 'CANC', 'ABD', 'AWD', 'WO')
@@ -85,6 +88,7 @@ def _load():
         d = {}
     d.setdefault('live', {})
     d.setdefault('bets', [])
+    d.setdefault('log', [])
     d['bets'] = _clean(d['bets'])
     return d
 
@@ -216,23 +220,30 @@ def _queue_push(rec, ev, text, kind='var', done=False):
         same = p.get('kind', 'var') == kind and p['team'] == team and abs(p['el'] - el) <= 2
         if same and (not player or not p.get('player') or p['player'] == player):
             p['player'] = p.get('player') or player
-            return
-    rec['push'].append({'kind': kind, 'el': el, 'team': team, 'player': player, 'text': text, 'tries': 0, 'ok': done})
+            return None
+    new = {'kind': kind, 'el': el, 'team': team, 'player': player, 'text': text, 'tries': 0, 'ok': done}
+    rec['push'].append(new)
+    return new
 
 
 def _queue_reds(rec, f, events, score, el, short):
     """Красные 1-го тайма. Старые карточки у впервые проверяемого матча (после деплоя) только запоминаем."""
     first = not rec.get('red_on')
     rec['red_on'] = True
+    out = []
     if short not in ('1H', 'HT'):
-        return
+        return out
     for ev in events or []:
         ev_min = (ev.get('time') or {}).get('elapsed') or 0
         if is_red_card(ev) and ev_min <= 45:
-            _queue_push(rec, ev, red_text(f, ev, score), 'red', done=first and el - ev_min > FRESH_MINUTES)
+            old = first and el - ev_min > FRESH_MINUTES
+            p = _queue_push(rec, ev, red_text(f, ev, score), 'red', done=old)
+            if p and not old:
+                out.append((p, ev))
+    return out
 
 
-def _send_pushes(rec):
+def _send_pushes(rec, log_by_id=None, now=None):
     from botcore import app_tools
     for p in rec.get('push') or []:
         if p['ok'] or p['tries'] >= PUSH_TRIES:
@@ -242,6 +253,53 @@ def _send_pushes(rec):
             p['ok'] = bool(app_tools.notify_admin_plain(p['text']))
         except Exception as e:
             logger.warning(f"live push: {e}")
+        entry = (log_by_id or {}).get(p.get('log_id'))
+        if entry is not None:
+            entry['tries'] = p['tries']
+            if p['ok']:
+                entry['sent'] = True
+                entry['sent_at'] = (now or datetime.utcnow()).isoformat(timespec='seconds')
+
+
+def _log_entry(f, ev, kind, score, prev, now):
+    """Запись журнала уведомлений: что нашли, в каком тайме и ушло ли сообщение."""
+    teams, lg = f.get('teams') or {}, f.get('league') or {}
+    st = (f.get('fixture') or {}).get('status') or {}
+    fid = str((f.get('fixture') or {}).get('id'))
+    t = ev.get('time') or {}
+    return {
+        'id': '%s:%s:%s:%s' % (fid, kind, t.get('elapsed'), now.strftime('%H%M%S')),
+        'at': now.isoformat(timespec='seconds'), 'kind': kind, 'fixture_id': fid,
+        'home': (teams.get('home') or {}).get('name'), 'away': (teams.get('away') or {}).get('name'),
+        'league': _league_line(f), 'league_id': lg.get('id'),
+        'status': st.get('short'), 'half': half_of(st.get('short'), t.get('elapsed')),
+        'minute': _minute(ev), 'detail': ev.get('detail'),
+        'team': (ev.get('team') or {}).get('name'), 'player': (ev.get('player') or {}).get('name'),
+        'score': list(score), 'prev': list(prev) if prev else None,
+        'sent': False, 'sent_at': None, 'tries': 0,
+    }
+
+
+def half_of(short, minute):
+    """'1' / '2' / 'ET' — тайм события по его минуте (добавленное время 45+N и 90+N остаётся в своём тайме)."""
+    m = minute or 0
+    if m > 90 or (short in ('ET', 'BT', 'P') and m > 45):
+        return 'ET'
+    return '2' if m > 45 else '1'
+
+
+def push_log(days=7):
+    """Журнал уведомлений (отмены голов и красные) за N дней, новые сверху, + сводка."""
+    since = (datetime.utcnow() - timedelta(days=days)).isoformat(timespec='seconds')
+    items = [e for e in _load()['log'] if (e.get('at') or '') >= since]
+    items.sort(key=lambda e: e.get('at') or '', reverse=True)
+    summary = {}
+    for e in items:
+        k = '%s_%s' % (e['kind'], e.get('half'))
+        s = summary.setdefault(k, {'found': 0, 'sent': 0})
+        s['found'] += 1
+        s['sent'] += 1 if e.get('sent') else 0
+    return {'days': days, 'n': len(items), 'summary': summary, 'items': items}
 
 
 def _new_bet(f, ev, prev, score, el, now):
@@ -297,7 +355,17 @@ def var_bets_job(request=None, parse_live=None, now=None):
     data = _load()
     live_state, bets = data['live'], data['bets']
     by_id = {b['id']: b for b in bets}
+    log = data['log']
+    log_by_id = {e['id']: e for e in log}
     placed = 0
+
+    def add_log(p, f, ev, kind, score, prev):
+        e = _log_entry(f, ev, kind, score, prev, now)
+        while e['id'] in log_by_id:
+            e['id'] += '+'
+        p['log_id'] = e['id']
+        log.append(e)
+        log_by_id[e['id']] = e
 
     def fetch_odds(fid):
         try:
@@ -363,10 +431,13 @@ def var_bets_job(request=None, parse_live=None, now=None):
 
         if push_on:
             for ev, p in found:
-                _queue_push(rec, ev, push_text(f, ev, p, score))
+                q = _queue_push(rec, ev, push_text(f, ev, p, score))
+                if q:
+                    add_log(q, f, ev, 'var', score, p)
         if red_on:
-            _queue_reds(rec, f, events, score, el, short)
-        _send_pushes(rec)
+            for q, ev in _queue_reds(rec, f, events, score, el, short):
+                add_log(q, f, ev, 'red', score, None)
+        _send_pushes(rec, log_by_id, now)
 
         for ev, p in found:
             if short != '1H':
@@ -442,6 +513,8 @@ def var_bets_job(request=None, parse_live=None, now=None):
     cutoff = (now - timedelta(hours=KEEP_HOURS)).isoformat(timespec='seconds')
     for fid in [k for k, v in live_state.items() if (v.get('seen') or '') < cutoff]:
         live_state.pop(fid, None)
+    log_cut = (now - timedelta(days=LOG_DAYS)).isoformat(timespec='seconds')
+    data['log'] = [e for e in log if (e.get('at') or '') >= log_cut][-LOG_MAX:]
     try:
         _save(data)
     except Exception as e:
