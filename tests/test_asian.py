@@ -124,3 +124,15 @@ def test_record_close_settle_report(tmp_path):
     assert clv_tracker.clv_by_fixture([7]) == {}                           # на карточках бумаги нет
     names = [s['source'] for s in app_extra.paper_summary()['strategies']]
     assert 'paper_asian_ah' in names and 'paper_asian_tot' in names
+
+
+def test_stale_athletic_betis_pick_removed(tmp_path):
+    db = str(tmp_path / 'clv.db')
+    clv_tracker.set_db_path(db)
+    with clv_tracker._conn() as c:
+        for fid, sel, odds in ((1570494, 'ТБ 2.75', 1.88), (1557528, 'ТМ 3', 1.94)):
+            c.execute("INSERT INTO clv_picks (created_at, source, fixture_id, selection, odds_taken)"
+                      " VALUES ('2026-12-21 18:00:37', 'paper_asian_tot', ?, ?, ?)", (fid, sel, odds))
+    clv_tracker.set_db_path(db)                                         # при старте бота
+    with clv_tracker._conn() as c:
+        assert [r[0] for r in c.execute('SELECT fixture_id FROM clv_picks')] == [1557528]
