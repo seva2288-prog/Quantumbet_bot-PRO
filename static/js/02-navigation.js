@@ -30,7 +30,10 @@ function switchPage(page) {
     }
 
     currentPage = page;
-    if (page === 'live' && typeof closeOtherMatches === 'function') closeOtherMatches();
+    if (page === 'live') {
+        if (typeof closeOtherMatches === 'function') closeOtherMatches();
+        setLiveTab('all');      // вкладка всегда открывается карточками всех матчей
+    }
     document.body.classList.toggle('on-dashboard', page === 'dashboard');
     haptic(6);
 

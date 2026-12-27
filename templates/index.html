@@ -32,7 +32,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}?v=19">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/features.css') }}?v=23">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/own-theme.css') }}?v=20">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=26">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tools.css') }}?v=27">
 </head>
 <body class="own-ui on-dashboard">
 
@@ -463,11 +463,11 @@
             <div style="font-size:11px;color:var(--text-tertiary);">
                 Матчи со <b>ставкой бота</b>, <b>вашей ставкой</b> или <b>лайв-сигналом ✅</b>: идущие и в ближайшие 2 часа. Автообновление каждые <b>20 сек</b>.
             </div>
-            <div id="liveStats" style="display:flex;flex-wrap:wrap;gap:6px 9px;margin-top:10px;font-size:11px;white-space:nowrap;">
-                <span>🎯 <b id="liveCountAll">0</b> матчей</span>
-                <span style="color:var(--red-400);">⚽ LIVE: <b id="liveCountLive">0</b></span>
-                <span style="color:var(--gold-400);">⏳ Скоро: <b id="liveCountSoon">0</b></span>
-                <span role="button" onclick="scrollToOtherLive()" style="color:var(--emerald-400);cursor:pointer;">🌍 Другие лиги: <b id="liveCountOther">…</b></span>
+            <div id="liveTabs" class="live-tabs">
+                <button class="live-tab on" data-tab="all" onclick="setLiveTab('all')"><span>🎯 <b id="liveCountAll">0</b></span>Матчи</button>
+                <button class="live-tab" data-tab="live" onclick="setLiveTab('live')" style="--tab:var(--red-400);"><span>⚽ <b id="liveCountLive">0</b></span>LIVE</button>
+                <button class="live-tab" data-tab="soon" onclick="setLiveTab('soon')" style="--tab:var(--gold-400);"><span>⏳ <b id="liveCountSoon">0</b></span>Скоро</button>
+                <button class="live-tab" data-tab="other" onclick="setLiveTab('other')" style="--tab:var(--emerald-400);"><span>🌍 <b id="liveCountOther">…</b></span>Другие лиги</button>
             </div>
         </div>
 
@@ -2253,8 +2253,8 @@
 <!-- ЧАСТЬ 3/3 — JAVASCRIPT (v23.0 — все 13 фиксов)                -->
 <!-- ============================================================ -->
 <script src="{{ url_for('static', filename='js/01-core.js') }}?v=24"></script>
-<script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=26"></script>
-<script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=32"></script>
+<script src="{{ url_for('static', filename='js/02-navigation.js') }}?v=27"></script>
+<script src="{{ url_for('static', filename='js/03-data-live.js') }}?v=33"></script>
 <script src="{{ url_for('static', filename='js/04-dashboard.js') }}?v=26"></script>
 <script src="{{ url_for('static', filename='js/05-cards.js') }}?v=29"></script>
 <script src="{{ url_for('static', filename='js/06-matches.js') }}?v=29"></script>
@@ -2271,6 +2271,6 @@
 <script src="{{ url_for('static', filename='js/17-design.js') }}?v=2"></script>
 <script src="{{ url_for('static', filename='js/18-iptv.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/19-cards-plus.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='js/20-other-matches.js') }}?v=5"></script>
+<script src="{{ url_for('static', filename='js/20-other-matches.js') }}?v=6"></script>
 </body>
 </html>   
