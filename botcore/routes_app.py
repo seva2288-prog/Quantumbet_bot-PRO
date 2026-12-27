@@ -8,7 +8,7 @@ from botcore.common import app, logger
 
 __all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
            'api_reviews', 'api_late85_signals', 'api_line_history', 'api_line_alerts', 'api_lineups',
-           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets',
+           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets', 'api_phantom_score',
            'api_strategies', 'api_week_matches', 'api_other_matches', 'api_other_match', 'api_other_live']
 
 
@@ -291,6 +291,15 @@ def api_strategies():
 def api_paper():
     from botcore import app_extra
     return jsonify({'status': 'ok', **app_extra.paper_summary(_int_arg('limit', 30, 1, 200))})
+
+
+@app.route('/api/phantom_score', methods=['GET'])
+def api_phantom_score():
+    """«Лишний гол на табло»: отмена у А, потом гол Б — сигналы и итоги (botcore/phantom_score.py)."""
+    from botcore import phantom_score
+    rep = phantom_score.build_report(_int_arg('days', 60, 1, 365))
+    rep['text'] = phantom_score.format_report(rep)
+    return jsonify({'status': 'ok', **rep})
 
 
 @app.route('/api/var_bets', methods=['GET'])
