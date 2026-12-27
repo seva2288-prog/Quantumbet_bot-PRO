@@ -222,6 +222,12 @@ def api_admin_apifootball():
     if endpoint not in _APIFOOTBALL_READ_ENDPOINTS:
         return jsonify({'status': 'error',
                         'error': f'endpoint не из списка {sorted(_APIFOOTBALL_READ_ENDPOINTS)}'}), 400
+    # исследования берут не больше половины минутного лимита, остальное — самому боту
+    limiter = football_api.rate_limiter
+    if limiter.recent() >= limiter.max_requests // 2:
+        resp = jsonify({'status': 'error', 'error': 'Минутный лимит занят, повторите позже'})
+        resp.headers['Retry-After'] = '10'
+        return resp, 429
     params = {k: v for k, v in request.args.items() if k != 'endpoint'}
     data = football_api._make_request(endpoint, params)
     if data is None:

@@ -602,17 +602,28 @@ class APIRateLimiter:
         self.requests = []
         self.lock = Lock()
 
-    def wait_if_needed(self):
+    def _prune(self, now):
+        self.requests = [t for t in self.requests if now - t < self.time_window]
+
+    def recent(self):
+        """Сколько запросов ушло за последнее окно."""
         with self.lock:
-            now = time.time()
-            self.requests = [t for t in self.requests if now - t < self.time_window]
-            if len(self.requests) >= self.max_requests:
+            self._prune(time.time())
+            return len(self.requests)
+
+    def wait_if_needed(self):
+        # Спим без блокировки: раньше рекурсия под нереентрантным Lock вешала
+        # все запросы к API-Football до перезапуска бота (27.12.2026).
+        while True:
+            with self.lock:
+                now = time.time()
+                self._prune(now)
+                if len(self.requests) < self.max_requests:
+                    self.requests.append(now)
+                    return
                 sleep_time = self.time_window - (now - self.requests[0])
-                if sleep_time > 0:
-                    logger.warning(f"⏳ Rate limit: ждем {sleep_time:.1f} сек")
-                    time.sleep(sleep_time + 1)
-                    return self.wait_if_needed()
-            self.requests.append(now)
+            logger.warning(f"⏳ Rate limit: ждем {sleep_time:.1f} сек")
+            time.sleep(max(sleep_time, 0) + 0.05)
 
 
 class RetryManager:
