@@ -88,6 +88,10 @@ def set_db_path(path):
             )""")
         # 20.12.2026: пары двойного шанса переведены в бумагу — старые записи тоже (идемпотентно)
         c.execute("UPDATE OR IGNORE clv_picks SET source = 'paper_dc_pair' WHERE source = 'dc_pair'")
+        # 27.12.2026: бумага Атлетик – Бетис (21.12, ТБ 2.75 @ 1.88) взята по устаревшей копии линии
+        # (в API в ту минуту у 1xBet было 1.67) до проверки свежести кэфов — убираем из статистики
+        c.execute("DELETE FROM clv_picks WHERE fixture_id = 1570494 AND source = 'paper_asian_tot'"
+                  " AND selection = 'ТБ 2.75' AND odds_taken = 1.88")
 
 
 def _conn():
