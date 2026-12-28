@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock, RLock, Thread
 from collections import defaultdict
 from flask import Flask, request, jsonify, send_from_directory, render_template
+from botcore.http_gzip import enable_gzip
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.config import Config
@@ -120,6 +121,7 @@ storage.SNAPSHOT_HEARTBEAT_SEC = int(getattr(Config, 'LINE_MOVEMENT_SNAPSHOT_HEA
 # root_path = корень проекта (папка с main.py), чтобы templates/, static/, sw.js находились как раньше
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 app = Flask('main', root_path=_PROJECT_ROOT, template_folder='templates', static_folder='static')
+enable_gzip(app)
 
 
 TIMEZONE_OFFSET = 3
