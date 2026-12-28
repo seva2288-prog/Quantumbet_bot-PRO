@@ -75,33 +75,117 @@ def _append(entry):
             pass
 
 
+# ------------------------------------------------------------
+# суточные счётчики: запуски задач и повторы одной и той же записи
+# ------------------------------------------------------------
+# Отметки START/END пишутся тысячами в сутки (задачи раз в 30 с), и раньше журнал
+# обрезался до ~суток. Теперь они идут в счётчики, а в журнал — только проблемы,
+# причём одна и та же запись не чаще SIG_DAILY_CAP раз в сутки (остальное — счётчиком).
+SIG_DAILY_CAP = 100
+STATS_KEEP_DAYS = 35
+_FLUSH_EVERY = 60
+_stats = None
+_stats_dirty_ts = 0.0
+_stats_path = None
+
+
+def _stats_file():
+    global _stats_path
+    if _stats_path is None:
+        _stats_path = os.path.join(os.path.dirname(_log_path()) or '.', 'ops_stats.json')
+    return _stats_path
+
+
+def set_stats_path(path):
+    global _stats_path, _stats
+    _stats_path, _stats = path, None
+
+
+def _load_stats():
+    global _stats
+    if _stats is None:
+        try:
+            with open(_stats_file(), encoding='utf-8') as f:
+                _stats = json.load(f)
+        except (OSError, ValueError):
+            _stats = {}
+    return _stats
+
+
+def flush_stats(force=False):
+    global _stats_dirty_ts
+    if _stats is None or not _stats_dirty_ts:
+        return
+    if not force and time.time() - _stats_dirty_ts < _FLUSH_EVERY:
+        return
+    for day in sorted(_stats)[:-STATS_KEEP_DAYS]:
+        _stats.pop(day, None)
+    path = _stats_file()
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(_stats, f, ensure_ascii=False)
+    os.replace(tmp, path)
+    _stats_dirty_ts = 0.0
+
+
+def _bump_job(day, ts, job, event):
+    global _stats_dirty_ts
+    d = _load_stats().setdefault(day, {}).setdefault('jobs', {})
+    c = d.setdefault(job, [0, 0, 0, None])        # started, finished, failed, last_ok
+    c[{'START': 0, 'END': 1, 'FAIL': 2}[event]] += 1
+    if event == 'END':
+        c[3] = ts
+    if not _stats_dirty_ts:
+        _stats_dirty_ts = time.time()
+
+
+def _over_cap(day, sig):
+    """True — запись уже была SIG_DAILY_CAP раз за сутки: только считаем."""
+    global _stats_dirty_ts
+    day_stats = _load_stats().setdefault(day, {})
+    seen = day_stats.setdefault('seen', {})
+    seen[sig] = seen.get(sig, 0) + 1
+    if seen[sig] <= SIG_DAILY_CAP:
+        return False
+    if not _stats_dirty_ts:
+        _stats_dirty_ts = time.time()
+    return True
+
+
 class OpsLogHandler(logging.Handler):
-    """Пишет в журнал WARNING+ и отметки START/END/FAIL фоновых задач."""
+    """Пишет в журнал WARNING+, а запуски фоновых задач — в суточные счётчики."""
 
     def emit(self, record):
         try:
             if getattr(record, '_ops_seen', False):
                 return                      # уже записан другим экземпляром хендлера
             msg = record.getMessage()
-            job = _JOB_RE.search(msg) if record.levelno < logging.WARNING else None
+            job = _JOB_RE.search(msg)
             if record.levelno < logging.WARNING and not job:
                 return
             record._ops_seen = True
-            entry = {'ts': datetime.fromtimestamp(record.created, timezone.utc)
-                     .strftime('%Y-%m-%d %H:%M:%S'),
-                     'lvl': record.levelname, 'logger': record.name}
-            if job:
-                entry['job'], entry['event'] = job.group(2), job.group(1)
-            else:
-                entry['msg'] = _mask(msg)[:600]
-                if record.exc_info and record.exc_info[1] is not None:
-                    entry['exc'] = _mask(f"{type(record.exc_info[1]).__name__}: "
-                                         f"{record.exc_info[1]}")[:400]
-                    if record.levelno >= logging.ERROR and record.exc_info[2] is not None:
-                        import traceback
-                        tb = traceback.extract_tb(record.exc_info[2])[-3:]
-                        entry['where'] = [f"{os.path.basename(f.filename)}:{f.lineno} {f.name}"
-                                          for f in tb]
+            ts = datetime.fromtimestamp(record.created, timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+            day = ts[:10]
+            with _lock:
+                if job:
+                    _bump_job(day, ts, job.group(2), job.group(1))
+                if record.levelno < logging.WARNING:
+                    flush_stats()
+                    return
+                entry = {'ts': ts, 'lvl': record.levelname, 'logger': record.name,
+                         'msg': _mask(msg)[:600]}
+                capped = _over_cap(day, _signature(entry))
+                flush_stats()
+            if capped:
+                return
+            if record.exc_info and record.exc_info[1] is not None:
+                entry['exc'] = _mask(f"{type(record.exc_info[1]).__name__}: "
+                                     f"{record.exc_info[1]}")[:400]
+                if record.levelno >= logging.ERROR and record.exc_info[2] is not None:
+                    import traceback
+                    tb = traceback.extract_tb(record.exc_info[2])[-3:]
+                    entry['where'] = [f"{os.path.basename(f.filename)}:{f.lineno} {f.name}"
+                                      for f in tb]
             _append(entry)
         except Exception:
             pass
@@ -144,12 +228,32 @@ def _signature(e):
     return f"{e.get('logger', '')}|{_NUM_RE.sub('#', e.get('msg', ''))[:160]}"
 
 
-def summarize_logs(entries, top=40):
+def _stats_since(since):
+    """Счётчики за сутки начиная с since: (jobs, лишние повторы по сигнатуре)."""
+    day0 = since.strftime('%Y-%m-%d')
+    with _lock:
+        flush_stats(force=True)
+        days = {d: v for d, v in _load_stats().items() if d >= day0}
+    jobs, extra = {}, Counter()
+    for d in sorted(days):
+        for j, (st, fin, fail, last) in (days[d].get('jobs') or {}).items():
+            c = jobs.setdefault(j, [0, 0, 0, None])
+            c[0] += st
+            c[1] += fin
+            c[2] += fail
+            c[3] = last or c[3]
+        for sig, n in (days[d].get('seen') or {}).items():
+            if n > SIG_DAILY_CAP:
+                extra[sig] += n - SIG_DAILY_CAP
+    return jobs, extra
+
+
+def summarize_logs(entries, top=40, job_stats=None, extra_counts=None):
     jobs = defaultdict(Counter)
     last_end = {}
     issues = {}
     for e in entries:
-        if 'job' in e:
+        if 'job' in e:              # старый формат журнала (до суточных счётчиков)
             jobs[e['job']][e['event']] += 1
             if e['event'] == 'END':
                 last_end[e['job']] = e['ts']
@@ -166,14 +270,27 @@ def summarize_logs(entries, top=40):
         it['last'] = e['ts']
         if e['lvl'] in ('ERROR', 'CRITICAL'):
             it['level'] = e['lvl']
+    extra_counts = extra_counts or {}
+    for sig, it in issues.items():
+        if sig in extra_counts:
+            it['count'] += extra_counts[sig]
+            it['capped'] = True
+    for j, (st, fin, fail, last) in (job_stats or {}).items():
+        jobs[j]['START'] += st
+        jobs[j]['END'] += fin
+        jobs[j]['FAIL'] += fail
+        if last and last > (last_end.get(j) or ''):
+            last_end[j] = last
     ranked = sorted(issues.values(),
                     key=lambda x: (x['level'] not in ('ERROR', 'CRITICAL'), -x['count']))
     job_list = [{'job': j, 'started': c['START'], 'finished': c['END'], 'failed': c['FAIL'],
                  'last_ok': last_end.get(j)} for j, c in sorted(jobs.items())]
+    count = lambda lv: sum(it['count'] for it in issues.values() if it['level'] in lv)
     return {
-        'errors': sum(1 for e in entries if e.get('lvl') in ('ERROR', 'CRITICAL') and 'job' not in e),
-        'warnings': sum(1 for e in entries if e.get('lvl') == 'WARNING'),
+        'errors': count(('ERROR', 'CRITICAL')),
+        'warnings': count(('WARNING',)),
         'distinct_issues': len(issues),
+        'journal_from': entries[0]['ts'] if entries else None,
         'issues': ranked[:top],
         'jobs': job_list,
     }
@@ -242,7 +359,9 @@ def build_digest(days=7, now=None):
     except Exception as e:
         out['strategies_error'] = f"{type(e).__name__}: {e}"
     try:
-        out['logs'] = summarize_logs(_read_entries(now - timedelta(days=days)))
+        since = now - timedelta(days=days)
+        job_stats, extra = _stats_since(since)
+        out['logs'] = summarize_logs(_read_entries(since), job_stats=job_stats, extra_counts=extra)
     except Exception as e:
         out['logs_error'] = f"{type(e).__name__}: {e}"
     return out

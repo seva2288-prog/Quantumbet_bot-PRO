@@ -14,6 +14,7 @@ from botcore import ops_digest as od
 def env(tmp_path):
     ct.set_db_path(str(tmp_path / 'clv.db'))
     od.set_log_path(str(tmp_path / 'ops.jsonl'))
+    od.set_stats_path(str(tmp_path / 'ops_stats.json'))
     h = od.OpsLogHandler(level=logging.INFO)
     lg = logging.getLogger('test_ops_digest')
     lg.setLevel(logging.INFO)
@@ -22,6 +23,7 @@ def env(tmp_path):
     lg.removeHandler(h)
     ct._db_path = None
     od._path = None
+    od.set_stats_path(None)
 
 
 def test_handler_records_problems_and_jobs(env, tmp_path):
@@ -41,10 +43,14 @@ def test_handler_records_problems_and_jobs(env, tmp_path):
     assert all('обычная' not in x.get('msg', '') for x in lines)
     assert not any('SECRET123' in json.dumps(x) for x in lines)
 
-    s = od.summarize_logs(lines)
+    assert not any('START' in x.get('msg', '') for x in lines)   # отметки задач — в счётчики
+
+    job_stats, extra = od._stats_since(datetime(2000, 1, 1, tzinfo=timezone.utc))
+    s = od.summarize_logs(lines, job_stats=job_stats, extra_counts=extra)
     jobs = {j['job']: j for j in s['jobs']}
     assert jobs['clv_close']['finished'] == 1 and jobs['clv_close']['last_ok']
     assert jobs['autobet']['started'] == 1 and jobs['autobet']['finished'] == 0
+    assert jobs['autobet']['failed'] == 1                     # FAIL на уровне ERROR тоже считается
     warn = [i for i in s['issues'] if 'odds fixture' in i['example']]
     assert len(warn) == 1 and warn[0]['count'] == 3          # номера матчей схлопнуты
     err = [i for i in s['issues'] if i['example'] == 'parse failed'][0]
@@ -105,3 +111,19 @@ def test_send_admin_message_html_falls_back_to_plain(monkeypatch):
         return _R(400, 'bad entity') if json.get('parse_mode') else _R()
     ok, _ = od.send_admin_message("<b>broken", html=True, post=post)
     assert ok and len(sent) == 2 and 'parse_mode' not in sent[1]
+
+
+def test_repeated_warning_is_capped_but_counted(env, tmp_path, monkeypatch):
+    monkeypatch.setattr(od, 'SIG_DAILY_CAP', 5)
+    for i in range(40):
+        env.warning(f"job skipped: max instances {i}")
+    for _ in range(30):
+        env.info("▶️ START: var_bets")
+    lines = [json.loads(x) for x in open(tmp_path / 'ops.jsonl', encoding='utf-8')]
+    assert len(lines) == 5                                    # журнал не раздувается
+    d = od.build_digest(7)
+    it = [i for i in d['logs']['issues'] if 'job skipped' in i['example']][0]
+    assert it['count'] == 40 and it['capped']
+    assert d['logs']['warnings'] == 40
+    assert {j['job']: j for j in d['logs']['jobs']}['var_bets']['started'] == 30
+    assert json.load(open(tmp_path / 'ops_stats.json'))       # счётчики на диске
