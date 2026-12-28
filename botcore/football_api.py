@@ -128,6 +128,7 @@ class FootballAPI:
     def __init__(self, api_key=None, base_url=None):
         self.api_key = api_key or Config.FOOTBALL_API_KEY
         self.base_url = base_url or Config.FOOTBALL_API_URL
+        self.session = requests.Session()    # одно соединение на все запросы: меньше исходящего трафика
         self.cache = SmartCache(max_size=2000)
         self.last_request_time = 0
         self.min_request_interval = 0.4
@@ -192,7 +193,7 @@ class FootballAPI:
         }
         url = f"{self.base_url}{endpoint}"
         try:
-            r = requests.get(url, headers=headers, params=params, timeout=Config.REQUEST_TIMEOUT)
+            r = self.session.get(url, headers=headers, params=params, timeout=Config.REQUEST_TIMEOUT)
             self.last_request_time = time.time()
             try:   # остаток лимита API-Football для вкладки «Состояние бота»
                 self.quota = {'remaining': r.headers.get('x-ratelimit-requests-remaining'),

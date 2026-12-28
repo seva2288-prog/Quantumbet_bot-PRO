@@ -12,10 +12,13 @@ from collections import defaultdict
 import re
 import time
 
+from botcore.http_gzip import enable_gzip
+
 # Импорт анализатора матчей
 from match_analyzer import MatchAnalyzer
 
 app = Flask(__name__)
+enable_gzip(app)
 
 # Настройка логирования
 logging.basicConfig(level=logging.INFO)
@@ -27,6 +30,42 @@ logger = logging.getLogger(__name__)
 
 BOT_URL = os.environ.get('BOT_URL', 'https://quantumbet-bot-pro.onrender.com')
 print(f"🔗 Бот URL: {BOT_URL}")
+
+# Внутренний адрес бота на Render: трафик между своими сервисами бесплатный.
+# Если адрес не отвечает (другой регион, локальный запуск), прокси ходит по публичному BOT_URL.
+BOT_INTERNAL_URL = os.environ.get('BOT_INTERNAL_URL', 'http://quantumbet-bot-pro:10000')
+_INTERNAL_RECHECK_SEC = 600
+_internal = {'ok': False, 'checked': None}
+
+
+def bot_base():
+    """Адрес бота для прокси: внутренний, если он отвечает, иначе публичный."""
+    now = time.monotonic()
+    if BOT_INTERNAL_URL and (_internal['checked'] is None
+                             or not _internal['ok'] and now - _internal['checked'] > _INTERNAL_RECHECK_SEC):
+        _internal['checked'] = now
+        try:
+            r = requests.get(f'{BOT_INTERNAL_URL}/health', timeout=2)
+            _internal['ok'] = r.status_code == 200 and r.json().get('status') == 'ok'
+        except (requests.RequestException, ValueError):
+            _internal['ok'] = False
+        logger.info(f"Внутренний адрес бота: {'работает' if _internal['ok'] else 'недоступен'}")
+    return BOT_INTERNAL_URL if _internal['ok'] else BOT_URL
+
+
+def _call_bot(method, path, **kw):
+    """Запрос к боту; если внутренний адрес не принял соединение, повторяет по публичному."""
+    base = bot_base()
+    if base != BOT_URL:
+        try:
+            return requests.request(method, base + path, **{**kw, 'timeout': (3, kw.get('timeout', 60))})
+        except requests.exceptions.ConnectTimeout:
+            _internal.update(ok=False, checked=time.monotonic())
+        except requests.exceptions.ConnectionError:
+            _internal.update(ok=False, checked=time.monotonic())
+            if method != 'GET':              # запрос мог дойти до бота: ставку дважды не записываем
+                raise
+    return requests.request(method, BOT_URL + path, **kw)
 
 # ============================================================
 # ПРОВЕРКА БОТА
@@ -347,6 +386,7 @@ def health():
         'bot': 'ok' if bot_ok else 'error',
         'bot_data': bot_data,
         'bot_url': BOT_URL,
+        'bot_proxy': 'internal' if bot_base() != BOT_URL else 'public',
         'timestamp': datetime.now().isoformat()
     })
 
@@ -381,11 +421,10 @@ _RESP_SKIP = {'content-encoding', 'content-length', 'transfer-encoding', 'connec
 
 @app.route('/api/<path:subpath>', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
 def api_proxy(subpath):
-    url = f'{BOT_URL}/api/{subpath}'
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS}
     try:
-        r = requests.request(request.method, url, params=request.args, data=request.get_data(),
-                             headers=headers, timeout=60, allow_redirects=False)
+        r = _call_bot(request.method, f'/api/{subpath}', params=request.args, data=request.get_data(),
+                      headers=headers, timeout=60, allow_redirects=False)
     except Exception as e:
         logger.error(f"Прокси {request.method} /api/{subpath}: {e}")
         return jsonify({'status': 'error', 'error': f'Бот недоступен: {e}'}), 502
