@@ -258,7 +258,8 @@ def api_live_probable_paper():
     from botcore import live_probable
     days = _int_arg('days', 30, 1, 365)
     return jsonify({'status': 'ok', **live_probable.paper_report(days),
-                    'experiment': live_probable.paper_report(days, exp=True)})
+                    'experiment': live_probable.paper_report(days, exp='exp_dz2'),
+                    'experiment_new': live_probable.paper_report(days, exp='exp_new')})
 
 
 @app.route('/api/live_probable/live71', methods=['GET'])

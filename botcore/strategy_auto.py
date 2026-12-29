@@ -73,6 +73,9 @@ STRATEGIES = {
     'exp_dz2': {'name': 'Эксперимент: 2-я лига Алжира', 'sources': ('exp_dz2',)},
     'exp_dz2_live': {'name': 'Эксперимент: 2-я лига Алжира, лайв', 'journal': 'live_exp', 'metric': 'roi',
                      'target': 100},
+    'exp_new': {'name': 'Эксперимент: новые лиги', 'sources': ('exp_new',)},
+    'exp_new_live': {'name': 'Эксперимент: новые лиги, лайв', 'journal': 'live_exp', 'metric': 'roi',
+                     'target': 100},
     'late85': {'name': "Поздний гол 85'+", 'journal': 'late85', 'metric': 'roi', 'target': 100, 'mode': 'real'},
 }
 _BY_SOURCE = {s: k for k, m in STRATEGIES.items() for s in m.get('sources', ())}
@@ -290,9 +293,10 @@ def _journal_rows(key, since):
             if p.get('source') == 'paper_' + key:
                 add(p['fid'], p.get('at'), p.get('odds'), _won(p.get('result')), p.get('clv'))
     elif kind in ('live', 'live_exp'):
-        from botcore import live_probable
+        from botcore import experiment, live_probable
+        want = key[:-len('_live')] if kind == 'live_exp' else None
         for fid, r in live_probable._load().items():
-            if bool(r.get('exp')) != (kind == 'live_exp'):
+            if experiment.rec_group(r) != want:
                 continue
             for pk in (r.get('picks') or {}).values():
                 add(fid, _ts_iso(pk.get('ts') or 0), pk.get('odds'), _won(pk.get('result')))

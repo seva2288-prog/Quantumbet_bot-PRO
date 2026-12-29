@@ -68,8 +68,21 @@ def test_market_picks_do_not_leak_into_main_paper(monkeypatch):
 
 def test_live_counts_are_separate(monkeypatch):
     pk = {'ts': 1_900_000_000, 'minute': 60, 'period': '2H', 'odds': 1.5, 'prob': 70, 'edge': 5, 'result': 'won'}
-    data = {'1': {'picks': {'П1': dict(pk)}}, '2': {'exp': True, 'picks': {'П1': dict(pk), '1X': dict(pk)}}}
+    data = {'1': {'picks': {'П1': dict(pk)}}, '2': {'exp': True, 'picks': {'П1': dict(pk), '1X': dict(pk)}},
+            '3': {'exp': 'exp_new', 'picks': {'П1': dict(pk), 'X2': dict(pk), '12': dict(pk)}}}
     monkeypatch.setattr(lp, '_load', lambda: data)
     assert lp.paper_report(30, now_ts=1_900_000_100)['n'] == 1
-    assert lp.paper_report(30, now_ts=1_900_000_100, exp=True)['n'] == 2
+    assert lp.paper_report(30, now_ts=1_900_000_100, exp='exp_dz2')['n'] == 2
+    assert lp.paper_report(30, now_ts=1_900_000_100, exp='exp_new')['n'] == 3
+    assert len(sa.rows_for('exp_new_live')) == 3
     assert len(sa.rows_for('live_probable')) == 1 and len(sa.rows_for('exp_dz2_live')) == 2
+
+
+def test_groups_have_own_counts():
+    market = lambda ms, leagues: [_pick(m['fixture']['id'], 'value') for m in ms]
+    assert experiment.record_picks([_m(1, 187), _m(2, 42)], market, lambda ms, exclude, leagues: []) == 2
+    assert sorted(_sources()) == [(1, 'paper_exp_dz2'), (2, 'paper_exp_new')]
+    main = set(Config.MARKET_LEAGUE_IDS) | set(Config.LINE_MOVEMENT_LEAGUE_IDS)
+    assert not main & set(experiment.league_ids())
+    assert not set(experiment.group_ids('exp_dz2')) & set(experiment.group_ids('exp_new'))
+    assert all(i in Config.LEAGUE_COUNTRY for i in experiment.league_ids())

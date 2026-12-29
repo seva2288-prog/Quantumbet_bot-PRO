@@ -390,7 +390,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
                                'league': (f.get('league') or {}).get('id'), 'ts': int(now_ts),
                                'pre': None, 'pre_tries': 0, 'picks': {}, 'ft': None}
             if experiment.is_experiment(rec['league']):
-                rec['exp'] = True            # экспериментальная лига: свой счёт, в общие итоги не входит
+                rec['exp'] = experiment.group(rec['league'])   # экспериментальная лига: свой счёт, в общие итоги не входит
         if rec['pre'] is None and rec.get('pre_tries', 0) < 2:
             rec['pre_tries'] = rec.get('pre_tries', 0) + 1
             try:
@@ -413,7 +413,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
             logger.warning(f"ht2 {fid}: {e}")
         b = res['best']
         l71 = False
-        key = experiment.LIVE_KEY if rec.get('exp') else 'live_probable'
+        key = experiment.rec_group(rec) + '_live' if rec.get('exp') else 'live_probable'
         try:
             l71 = not rec.get('exp') and live71_check(rec, b, st.get('short'), st.get('elapsed'), hg, ag, feed.get(fid), now_ts)
             new_picks += int(l71)
@@ -490,14 +490,15 @@ def cards_for(fids, now_ts=None):
     return out
 
 
-def paper_report(days=30, now_ts=None, exp=False):
+def paper_report(days=30, now_ts=None, exp=None):
     """Итоги бумажных лайв-сигналов: сколько, проходимость против ожидаемой, ROI.
-    exp=True — только экспериментальные лиги, иначе только обычные."""
+    exp='exp_dz2' / 'exp_new' — только эта группа экспериментальных лиг, None — только обычные."""
+    from botcore import experiment
     now_ts = now_ts if now_ts is not None else time.time()
     since = now_ts - days * 86400
     rows = []
     for fid, rec in _load().items():
-        if bool(rec.get('exp')) != exp:
+        if experiment.rec_group(rec) != exp:
             continue
         for label, pk in (rec.get('picks') or {}).items():
             if pk.get('ts', 0) >= since:

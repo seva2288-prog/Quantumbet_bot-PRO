@@ -519,13 +519,13 @@ async function loadPaperLive71() {
         ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние ставки</div>${recent}</div>` : '<div style="font-size:10px;color:var(--text-tertiary);margin-top:8px;">Пока ставок не было</div>'}`;
 }
 
-// лайв-сигналы экспериментальной лиги: отдельный счёт под общим
-function expLine(e) {
+// лайв-сигналы экспериментальных лиг: отдельный счёт под общим
+function expLine(e, name) {
     if (!e || !(e.n || e.pending)) return '';
     const res = e.n ? `${e.n} · ${e.hit_rate}% (ждали ${e.expected_hit_rate}%) · ROI <b style="color:${signColor(e.roi)};">${fmtSigned(e.roi)}</b>` : '';
     const wait = e.pending ? `ждут итога ${e.pending}` : '';
     return `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Отдельный счёт, в итоги выше не входит</div>
-        <div class="bm-row"><span>🇩🇿 2-я лига Алжира</span><span>${[res, wait].filter(Boolean).join(' · ')}</span></div></div>`;
+        <div class="bm-row"><span>${name}</span><span>${[res, wait].filter(Boolean).join(' · ')}</span></div></div>`;
 }
 
 async function loadPaperLive() {
@@ -551,7 +551,7 @@ async function loadPaperLive() {
         </div>
         ${groups ? `<div style="margin-top:8px;">${groups}</div>` : ''}
         ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние сигналы</div>${recent}</div>` : ''}
-        ${expLine(d.experiment)}`;
+        ${expLine(d.experiment_new, '🧪 Новые лиги')}${expLine(d.experiment, '🇩🇿 2-я лига Алжира')}`;
 }
 
 async function loadPaperLineups() {
