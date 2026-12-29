@@ -300,7 +300,7 @@ def _market_day(matches, taken, league_of, by_mode=True):
         if fid not in best or m['best_bet'].get('ev', 0) > best[fid]['best_bet'].get('ev', 0):
             best[fid] = m
     picks = sorted(best.values(), key=lambda m: m['best_bet'].get('ev', 0), reverse=True)
-    limit = getattr(Config, 'MARKET_MAX_PICKS', 10)
+    limit = getattr(Config, 'MARKET_MAX_PICKS', 10) if by_mode else len(picks)   # эксперименту нужна вся выборка
     for m in picks:
         if m.get('league_id') in (None, '') and league_of.get(m.get('fixture_id')):
             m['league_id'] = league_of[m.get('fixture_id')]   # приложение фильтрует ставки по ID лиги
@@ -374,7 +374,7 @@ def find_probable_picks(matches, exclude=(), get_odds=None, leagues=None):
             '_days_ahead': match.get('_days_ahead') or 0,
         })
     found.sort(key=lambda m: (m['best_bet']['prob'], m['best_bet']['ev']), reverse=True)
-    limit = int(getattr(Config, 'PROBABLE_MAX_PICKS', 10))      # на игровой день
+    limit = len(found) if leagues else int(getattr(Config, 'PROBABLE_MAX_PICKS', 10))      # на игровой день
     per_day, out = defaultdict(int), []
     for m in found:
         day = m.pop('_days_ahead')

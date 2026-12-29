@@ -237,13 +237,14 @@ def line_watch_job(fixtures=None, fetch_league=None, notify=None, now=None):
                 stale = odds_age.is_stale(fo, datetime.fromtimestamp(now_ts, timezone.utc))
                 offers = {k: None if stale else value_offer(fo, k) for _, k, *_ in drops}
                 push = [x for x in drops if offers.get(x[1])]
-                if push and getattr(Config, 'LINE_ALERTS_ENABLED', True):
+                alerts = getattr(Config, 'LINE_ALERTS_ENABLED', True) and experiment.group(lid) != 'exp_new'
+                if push and alerts:
                     notify(alert_text(rec, push, offers))
                 for label, k, first, cur, dp in drops:
                     prev = rec['alerted'].get(k) or {}
                     o = offers.get(k)
                     rec['alerted'][k] = {'at': prev.get('at') or int(now_ts), 'first': first, 'now': cur, 'drop': dp,
-                                         'pushed': bool(o) and getattr(Config, 'LINE_ALERTS_ENABLED', True),
+                                         'pushed': bool(o) and alerts,
                                          'offer': o or prev.get('offer')}
         _save(state, now_ts)
     if added:

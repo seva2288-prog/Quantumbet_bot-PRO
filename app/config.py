@@ -348,6 +348,15 @@ class Config:
     #   отдельным бумажным счётом (стратегии exp_dz2 и exp_dz2_live в botcore/strategy_auto.py)
     #   и не смешиваются с итогами остальных лиг. Пустой список = эксперимент выключен.
     EXPERIMENT_LEAGUE_IDS = [187]    # Алжир: Ligue 2 (линия Pinnacle есть с сезона 26/27)
+    # Новые лиги «всем списком» (29.12.2026): те, у кого 29–30.12 были матчи с линией Pinnacle.
+    # Свой общий счёт: exp_new (до матча) и exp_new_live (лайв). Пуши о падении линии по ним не шлём.
+    EXPERIMENT_WIDE_LEAGUE_IDS = [
+        41, 42, 43, 50, 59,      # Англия: Лига 1, Лига 2, Национальная лига, её север, Северная премьер-лига
+        408, 95, 383,            # Сев. Ирландия, Португалия-2, Израиль
+        186, 200, 233, 887,      # Алжир, Марокко, Египет, Египет-2
+        301, 307, 308,           # ОАЭ, Саудовская Аравия, Саудовская Аравия-2
+        188, 190, 296,           # Австралия, Австралия (женщины), Таиланд
+    ]
 
     LINE_MOVEMENT_SNAPSHOT_INTERVAL_MIN = 30    # как часто снимать кэфы (мин)
     LINE_MOVEMENT_SNAPSHOT_DAYS_AHEAD = 1       # сегодня + N дней вперёд (МСК)
@@ -657,10 +666,13 @@ class Config:
         172: ("Болгария", "🇧🇬"), 272: ("Венгрия", "🇭🇺"), 332: ("Словакия", "🇸🇰"),
         373: ("Словения", "🇸🇮"), 239: ("Колумбия", "🇨🇴"), 240: ("Колумбия", "🇨🇴"),
         265: ("Чили", "🇨🇱"), 266: ("Чили", "🇨🇱"), 299: ("Эквадор", "🇪🇨"),
-        301: ("Перу", "🇵🇪"), 370: ("Парагвай", "🇵🇾"), 339: ("Коста-Рика", "🇨🇷"),
+        301: ("ОАЭ", "🇦🇪"), 370: ("Парагвай", "🇵🇾"), 339: ("Коста-Рика", "🇨🇷"),
         342: ("Уругвай", "🇺🇾"), 131: ("Аргентина", "🇦🇷"), 132: ("Аргентина", "🇦🇷"),
         151: ("Япония", "🇯🇵"), 170: ("Китай", "🇨🇳"), 308: ("Саудовская Аравия", "🇸🇦"),
         292: ("Ю. Корея", "🇰🇷"), 296: ("Таиланд", "🇹🇭"), 323: ("Индия", "🇮🇳"),
+        43:  ("Англия", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"), 50: ("Англия", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"), 59: ("Англия", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"),
+        408: ("Северная Ирландия", "🇬🇧"), 383: ("Израиль", "🇮🇱"), 186: ("Алжир", "🇩🇿"),
+        200: ("Марокко", "🇲🇦"), 887: ("Египет", "🇪🇬"), 190: ("Австралия", "🇦🇺"),
         233: ("Египет", "🇪🇬"), 98:  ("Япония", "🇯🇵"), 99:  ("Япония", "🇯🇵"),
         9:   ("Ю. Америка", "🌎"), 11:  ("С. Америка", "🌎"),
     }
@@ -674,7 +686,8 @@ class Config:
     # ★ ЛИГИ (Резервный список, если USE_API_LEAGUES = False)
     # ============================================================
     # ★ Поиск матчей: лиги Line Movement + лиги рыночных стратегий + эксперимент
-    LEAGUES = sorted(set(LINE_MOVEMENT_LEAGUE_IDS) | set(MARKET_LEAGUE_IDS) | set(EXPERIMENT_LEAGUE_IDS))
+    LEAGUES = sorted(set(LINE_MOVEMENT_LEAGUE_IDS) | set(MARKET_LEAGUE_IDS) | set(EXPERIMENT_LEAGUE_IDS)
+                     | set(EXPERIMENT_WIDE_LEAGUE_IDS))
 
     # ★ Еврокубки: без фильтра по месту в таблице (в общем этапе ЛЧ 36 команд).
     #   Line Movement их не берёт — у него свой список LINE_MOVEMENT_LEAGUE_IDS.
@@ -693,7 +706,10 @@ class Config:
         88: "Eredivisie", 89: "Eerste Divisie", 94: "Primeira Liga", 95: "Segunda Liga",
         144: "Pro League", 145: "Challenger Pro League", 203: "Süper Lig", 204: "TFF 1. Lig",
         235: "РПЛ", 236: "Первая Лига", 333: "Premier League Ukraine", 334: "Persha Liga",
-        179: "Premiership", 180: "Championship", 187: "Ligue 2 Algeria", 218: "Bundesliga Austria", 188: "Australia Cup",
+        179: "Premiership", 180: "Championship", 187: "Ligue 2 Algeria", 218: "Bundesliga Austria", 188: "A-League", 190: "A-League Women",
+        43: "National League", 50: "National League North", 59: "Northern Premier League",
+        408: "Premiership Northern Ireland", 383: "Ligat Ha'al", 186: "Ligue 1 Algeria", 200: "Botola Pro",
+        887: "Second League Egypt", 308: "Division 1 Saudi Arabia",
         206: "Super League", 207: "Challenge League", 198: "Super League 2", 197: "Super League",
         261: "National Division", 345: "FNL", 106: "Ekstraklasa", 107: "I Liga",
         119: "Superliga", 120: "1. Division", 164: "Eliteserien", 165: "OBOS-ligaen",
@@ -701,12 +717,12 @@ class Config:
         286: "Super Liga", 283: "Liga 1", 172: "First League", 272: "NB I",
         332: "Super Liga", 373: "Prva Liga",
         71: "Serie A", 128: "Primera Division", 253: "MLS", 254: "USL League One", 255: "USL Championship", 262: "Liga MX",
-        239: "Primera A", 265: "Primera Division", 299: "Primera Division", 301: "Pro League",
+        239: "Primera A", 265: "Primera Division", 299: "Primera Division", 301: "Pro League UAE",
         370: "Primera Division", 339: "Liga Nacional", 342: "Primera Division",
         131: "Primera B Metropolitana", 132: "Primera C",
-        150: "J1 League", 151: "J2 League", 169: "Super League", 307: "Pro League", 292: "K League 1", 296: "Thai League 1", 323: "Indian Super League",
+        150: "J1 League", 151: "J2 League", 169: "Super League", 307: "Saudi Pro League", 292: "K League 1", 296: "Thai League 1", 323: "Indian Super League",
         98: "J1 League", 99: "J2 League",
-        276: "Premier League", 278: "Botola Pro", 233: "Premier League",
+        276: "Premier League", 278: "Botola Pro", 233: "Premier League Egypt",
         189: "A-League",
         5: "UEFA Nations League", 1: "World Cup", 4: "Euro Championship",
         29: "WC Qualification", 30: "WC Qualification Asia", 31: "WC Qualification Africa",

@@ -168,8 +168,10 @@ def api_live():
                             'now': now_msk.strftime('%H:%M'),
                             'window': f"-{minutes_after}м .. +{hours_before}ч"})
 
-        in_window.sort(key=lambda x: x[2])
-        in_window = in_window[:max_matches]
+        # не помещаются все: сначала свои лиги, экспериментальные — на оставшиеся места
+        from botcore import experiment
+        in_window.sort(key=lambda x: (experiment.is_experiment(x[0].get('league_id')), x[2]))
+        in_window = sorted(in_window[:max_matches], key=lambda x: x[2])
 
         # live_data уже загружен выше (_fetch_live_batch)
 
