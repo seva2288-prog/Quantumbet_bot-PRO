@@ -259,6 +259,13 @@ def api_live_probable_paper():
     return jsonify({'status': 'ok', **live_probable.paper_report(_int_arg('days', 30, 1, 365))})
 
 
+@app.route('/api/live_probable/live71', methods=['GET'])
+def api_live_probable_live71():
+    """Бумага «71–85'»: новые лайв-сигналы конца матча, одна ставка на матч."""
+    from botcore import live_probable
+    return jsonify({'status': 'ok', **live_probable.live71_report(_int_arg('days', 365, 1, 730))})
+
+
 @app.route('/api/live_probable/ht2', methods=['GET'])
 def api_live_probable_ht2():
     """Бумага «Камбэк фаворита»: хозяин-фаворит −2 в перерыве -> П1."""

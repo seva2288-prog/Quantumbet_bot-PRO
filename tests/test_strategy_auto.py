@@ -124,6 +124,18 @@ def test_journal_strategies_use_roi(monkeypatch):
     assert sa.push('live_probable', 'x') and not sa.push('ht2', 'x') and len(sent) == 1
 
 
+def test_live71_waits_for_150_matches_then_pushes(monkeypatch):
+    ts = datetime(2030, 1, 2, tzinfo=timezone.utc).timestamp()
+    data = {str(i): {'l71': {'ts': ts, 'odds': 1.5, 'result': 'won' if i % 5 else 'lost'}} for i in range(149)}
+    monkeypatch.setattr(live_probable, '_load', lambda: data)
+    sent = []
+    monkeypatch.setattr(app_tools, 'notify_admin_plain', lambda t: sent.append(t) or True)
+    assert sa.evaluate(MON)[0] == [] and not sa.push('live71', 'x')         # 80% при 1.5, но матчей мало
+    data['149'] = {'l71': {'ts': ts, 'odds': 1.5, 'result': 'won'}}
+    assert [(c['key'], c['next_mode']) for c in sa.evaluate(MON + timedelta(days=7))[0]] == [('live71', 'real')]
+    assert sa.push('live71', 'x') and len(sent) == 1
+
+
 def test_other_journals_are_read(monkeypatch):
     with open(cards_paper._file(), 'w') as f:
         json.dump({'version': cards_paper.VERSION, 'referees': {}, 'picks': [

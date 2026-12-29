@@ -13,7 +13,7 @@
   paper -> real:  матчей ≥ target (обычно 50), средний CLV ≥ +1%, t ≥ 2.5 и ROI не противоречит (t > −2);
   real  -> paper: матчей ≥ 30, средний CLV < 0, t ≤ −2.5;
   paper -> off:   матчей ≥ target, средний CLV < 0, t ≤ −2.5.
-У лайв-стратегий закрывающей линии нет, поэтому вместо CLV — ROI (выборка от 100 ставок, для «Камбэка» 50).
+У лайв-стратегий закрывающей линии нет, поэтому вместо CLV — ROI (выборка от 100 ставок, для «Камбэка» 50, для 71–85' 150).
 
 Почему t = 2.5, а не «CLV > 0»: проверка повторяется каждую неделю, и при t ≥ 2 стратегия без перевеса
 за 30 недель «проходит» случайно в 4–8% случаев, при 2.5 — в 2–3%. Настоящий перевес +2% проходит почти всегда
@@ -66,6 +66,7 @@ STRATEGIES = {
     'cards': {'name': 'Карточки', 'journal': 'cards', 'target': 200},
     'cards_inv': {'name': 'Карточки, инверсия', 'journal': 'cards', 'target': 200},
     'live_probable': {'name': 'Вероятные исходы в лайве', 'journal': 'live', 'metric': 'roi', 'target': 100},
+    'live71': {'name': "Лайв, ставки на 71–85'", 'journal': 'live71', 'metric': 'roi', 'target': 150},
     'ht2': {'name': 'Камбэк фаворита (перерыв)', 'journal': 'ht2', 'metric': 'roi', 'target': 50},
     'var_over': {'name': 'Отмена гола → ТБ 1-го тайма', 'journal': 'var', 'metric': 'roi', 'target': 100},
     'var_under': {'name': 'Отмена гола → ТМ 1-го тайма', 'journal': 'var', 'metric': 'roi', 'target': 100},
@@ -290,6 +291,12 @@ def _journal_rows(key, since):
         for fid, r in live_probable._load().items():
             for pk in (r.get('picks') or {}).values():
                 add(fid, _ts_iso(pk.get('ts') or 0), pk.get('odds'), _won(pk.get('result')))
+    elif kind == 'live71':
+        from botcore import live_probable
+        for fid, r in live_probable._load().items():
+            p = r.get('l71')
+            if p:
+                add(fid, _ts_iso(p.get('ts') or 0), p.get('odds'), _won(p.get('result')))
     elif kind == 'ht2':
         from botcore import live_probable
         for fid, r in live_probable._load().items():

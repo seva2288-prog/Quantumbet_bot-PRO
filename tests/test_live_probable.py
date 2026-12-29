@@ -196,3 +196,57 @@ def test_ht2_favourite_comeback_paper(tmp_path):
     rep = lp.ht2_report(now_ts=1400)
     assert rep['n'] == 1 and rep['hits'] == 1 and rep['roi'] == 800.0
     assert "1/50" in lp.ht2_report_lines(now_ts=1400)[0]
+
+
+def _best(label='ТМ 2.5', prob=70.0, odds=1.5):
+    return {'label': label, 'prob': prob, 'odds': odds, 'edge': 5.0, 'market_prob': 66.0}
+
+
+def test_live71_rules():
+    ok = {'open': True, 'score': [1, 0], 'updated': 970}
+    args = ('2H', 74, 1, 0)
+    rec = {'home': 'A', 'away': 'B', 'picks': {}}
+    assert not lp.live71_check(rec, None, *args, ok, 1000)
+    assert not lp.live71_check(rec, _best(), '2H', 70, 1, 0, ok, 1000)
+    assert not lp.live71_check(rec, _best(), '2H', 86, 1, 0, ok, 1000)
+    assert not lp.live71_check(rec, _best(), *args, dict(ok, open=False), 1000)       # линия закрыта
+    assert not lp.live71_check(rec, _best(), *args, dict(ok, score=[0, 0]), 1000)     # кэф от старого счёта
+    assert not lp.live71_check({'picks': {'ТМ 2.5': {'period': '2H', 'minute': 60}}}, _best(), *args, ok, 1000)
+    assert lp.live71_check(rec, _best(), *args, ok, 1000)
+    assert rec['l71']['odds_age'] == 30 and rec['l71']['take_from'] == 1.48
+    assert not lp.live71_check(rec, _best('П1'), '2H', 80, 1, 0, ok, 1200)            # одна ставка на матч
+    assert lp.live71_check({'picks': {}}, _best(), *args, None, 1000)                 # данных о линии нет
+    lp.settle_record(rec, [1, 1])
+    assert rec['l71']['result'] == 'won'
+
+
+def test_feed_state():
+    item = {'status': {'stopped': False, 'blocked': True, 'finished': False}, 'update': '2026-12-29T12:00:00+00:00',
+            'teams': {'home': {'goals': 2}, 'away': {'goals': 0}}}
+    assert lp.feed_state(item) == {'open': False, 'score': [2, 0], 'updated': 1798545600}
+    assert lp.feed_state({}) == {'open': True, 'score': None, 'updated': None}
+
+
+def test_live71_job_counts_only_new_signals():
+    args = (1.4, 1.2, 1, 0, '2H', 75)
+    p = _fair('ТМ 2.5', *args)
+    live_odds = _odds_for({'ТМ 2.5': round(1.06 / p, 2), 'ТБ 2.5': round(1 / (1 - p) * 0.95, 2)})
+    lp._save({'9': {'home': 'Old', 'away': 'X', 'ts': 900, 'ft': [1, 0], 'picks': {
+        'П1': {'ts': 900, 'minute': 75, 'period': '2H', 'odds': 1.5, 'prob': 70, 'result': 'won'}}}})
+    state = {'fx': [_fixture(303, '2H', 75, 1, 0)], 'ids': []}
+
+    def request(ep, params):
+        if ep == '/fixtures':
+            return {'response': state['fx' if 'live' in params else 'ids']}
+        return {'response': [{'fixture': {'id': 303}, 'odds': [], 'teams': {'home': {'goals': 1}, 'away': {'goals': 0}}}]}
+
+    def run(ts):
+        lp.live_probable_job(request=request, parse_live=lambda r: (live_odds, []), now_ts=ts,
+                             pre_fetch=lambda fid: {'lh': 1.4, 'la': 1.2, 'source': 'Pinnacle'})
+    run(1000)
+    assert lp._load()['303']['l71']['label'] == 'ТМ 2.5' and lp.live71_report(now_ts=1100)['pending'] == 1
+    state.update(fx=[], ids=[_fixture(303, 'FT', 90, 2, 1)])
+    run(1300)
+    rep = lp.live71_report(now_ts=1400)
+    assert (rep['n'], rep['hits'], rep['roi']) == (1, 0, -100.0)          # старый сигнал не в счёте
+    assert "1/150" in lp.live71_report_lines(now_ts=1400)[0]

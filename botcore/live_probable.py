@@ -334,14 +334,16 @@ def _api():
     return football_api._make_request
 
 
-def _live_odds_map(request, parse_live):
-    """Все лайв-кэфы одним запросом /odds/live -> {fid: odds}."""
+def _live_odds_map(request, parse_live, feed=None):
+    """Все лайв-кэфы одним запросом /odds/live -> {fid: odds}. feed (dict) — сюда же состояние линии."""
     out = {}
     data = request('/odds/live', {})
     for item in (data or {}).get('response') or []:
         fid = str(((item.get('fixture') or {}).get('id')))
         try:
             out[fid] = parse_live({'response': [item]})[0]
+            if feed is not None:
+                feed[fid] = feed_state(item)
         except Exception:
             continue
     return out
@@ -362,13 +364,16 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
     live = request('/fixtures', {'live': '-'.join(str(x) for x in league_ids())})
     fixtures = [f for f in (live or {}).get('response') or []
                 if ((f.get('fixture') or {}).get('status') or {}).get('short') in ('1H', 'HT', '2H')]
-    odds_map = _live_odds_map(request, parse_live) if fixtures else {}
+    feed = {}
+    odds_map = _live_odds_map(request, parse_live, feed) if fixtures else {}
     if fixtures and not odds_map:
         # общий запрос пустой (ошибка/лимит): по одному матчу, не больше PER_FIXTURE_MAX за проход
         for f in fixtures[:PER_FIXTURE_MAX]:
             fid = str((f.get('fixture') or {}).get('id'))
             try:
-                odds_map[fid] = parse_live(request('/odds/live', {'fixture': fid}))[0]
+                resp = request('/odds/live', {'fixture': fid})
+                odds_map[fid] = parse_live(resp)[0]
+                feed[fid] = feed_state(((resp or {}).get('response') or [{}])[0])
             except Exception as e:
                 logger.debug(f"live_probable odds {fid}: {e}")
     for f in fixtures:
@@ -405,6 +410,12 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
         except Exception as e:
             logger.warning(f"ht2 {fid}: {e}")
         b = res['best']
+        l71 = False
+        try:
+            l71 = live71_check(rec, b, st.get('short'), st.get('elapsed'), hg, ag, feed.get(fid), now_ts)
+            new_picks += int(l71)
+        except Exception as e:
+            logger.warning(f"live71 {fid}: {e}")
         if b and b['label'] not in rec['picks'] and getattr(Config, 'LIVE_PROBABLE_PAPER_ENABLED', True) \
                 and strategy_auto.mode('live_probable') != 'off':
             rec['picks'][b['label']] = {'ts': int(now_ts), 'minute': st.get('elapsed'), 'period': st.get('short'),
@@ -413,13 +424,14 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
             new_picks += 1
             logger.info(f"🎲 Лайв-исход (бумага): {rec['home']}–{rec['away']} {hg}:{ag} {st.get('elapsed')}' "
                         f"{b['label']} @ {b['odds']} p={b['prob']}% перевес {b['edge']}%")
-            strategy_auto.push('live_probable', f"{rec['home']} – {rec['away']} {hg}:{ag} ({st.get('elapsed')}')\n"
-                                                f"{b['label']} @ {b['odds']}, вероятность {b['prob']}%, "
-                                                f"перевес +{b['edge']}%")
+            if not (l71 and strategy_auto.mode('live71') == 'real'):      # об этом матче уже написали
+                strategy_auto.push('live_probable', f"{rec['home']} – {rec['away']} {hg}:{ag} ({st.get('elapsed')}')\n"
+                                                    f"{b['label']} @ {b['odds']}, вероятность {b['prob']}%, "
+                                                    f"перевес +{b['edge']}%")
 
     # итог: матчи, которые закончились или пропали из live
     live_ids = {str((f.get('fixture') or {}).get('id')) for f in fixtures}
-    pend = [fid for fid, r in data.items() if (r.get('picks') or r.get('ht2'))
+    pend = [fid for fid, r in data.items() if (r.get('picks') or r.get('ht2') or r.get('l71'))
             and r.get('ft') is None and fid not in live_ids][:20]
     if pend:
         resp = request('/fixtures', {'ids': '-'.join(pend)})
@@ -440,7 +452,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
                 data[fid]['ft'] = 'void'
     cutoff = now_ts - KEEP_DAYS * 86400
     for fid in [k for k, r in data.items() if (r.get('ts') or 0) < cutoff
-                or (not r.get('picks') and not r.get('ht2') and (r.get('ts') or 0) < now_ts - 86400)]:
+                or (not r.get('picks') and not r.get('ht2') and not r.get('l71') and (r.get('ts') or 0) < now_ts - 86400)]:
         del data[fid]
     for r in data.values():                  # снимок лайва старых матчей не нужен, остаётся только ставка
         if (r.get('ts') or 0) < now_ts - 2 * 86400:
@@ -457,6 +469,9 @@ def settle_record(rec, ft):
         pk['result'] = (st or {}).get('state')
     if rec.get('ht2'):
         rec['ht2']['result'] = 'won' if ft[0] > ft[1] else 'lost'
+    if rec.get('l71'):
+        st = bet_status(rec['l71']['label'], ft[0], ft[1], is_final=True)
+        rec['l71']['result'] = (st or {}).get('state')
 
 
 def cards_for(fids, now_ts=None):
@@ -507,6 +522,97 @@ def paper_report(days=30, now_ts=None):
                     '71–85\'': grp(lambda r: r.get('period') == '2H' and (r.get('minute') or 0) > 70)},
         'target': 100, 'recent': rows[:30],
     }
+
+
+# ------------------------------------------------------------
+# Бумага «71–85'»: отдельный счёт лайв-сигналов конца матча
+# ------------------------------------------------------------
+# Отрезок выбран ПОСЛЕ просмотра журнала (29.12.2026: 55 сигналов, прошло 87.3% при ожидаемых 71.1%, ROI +31.2%),
+# поэтому те сигналы в счёт не идут: здесь только новые, с момента запуска счёта.
+# Правило то же, что у общего журнала, плюс два условия, чтобы ставка была настоящей:
+#   • одна ставка на матч — первый сигнал на 71–85' (две ставки на матч — одно наблюдение);
+#   • линия живая: не закрыта и считает тот же счёт, что и матч (иначе кэф остался от старого счёта).
+# Решение на 150 матчах принимает strategy_auto (ROI ≥ +3% и t ≥ 2.5) — тогда включаются сообщения в Telegram.
+LIVE71_TARGET = 150
+LIVE71_FROM, LIVE71_TO = 71, 85
+LIVE71_BEFORE = {'n': 55, 'hit_rate': 87.3, 'expected': 71.1, 'roi': 31.2}
+
+
+def feed_state(item):
+    """Состояние лайв-линии из ответа /odds/live: {'open', 'score', 'updated'}; чего нет в ответе — None."""
+    st = item.get('status') or {}
+    t = item.get('teams') or {}
+    hg, ag = (t.get('home') or {}).get('goals'), (t.get('away') or {}).get('goals')
+    try:
+        upd = int(datetime.fromisoformat(str(item.get('update')).replace('Z', '+00:00')).timestamp())
+    except ValueError:
+        upd = None
+    return {'open': not any(st.get(k) for k in ('stopped', 'blocked', 'finished')),
+            'score': [int(hg), int(ag)] if hg is not None and ag is not None else None, 'updated': upd}
+
+
+def live71_check(rec, best, period, elapsed, hg, ag, feed, now_ts):
+    """Записать первый сигнал матча на 71–85'. -> True, если записан."""
+    from botcore import strategy_auto
+    minute = int(elapsed or 0)
+    if not best or rec.get('l71') or period != '2H' or not LIVE71_FROM <= minute <= LIVE71_TO \
+            or not getattr(Config, 'LIVE71_PAPER_ENABLED', True) or strategy_auto.mode('live71') == 'off':
+        return False
+    # исход, который бот нашёл ещё до 71-й минуты, в исходную выборку не попадал: новым не считаем
+    old = (rec.get('picks') or {}).get(best['label'])
+    if old and not (old.get('period') == '2H' and (old.get('minute') or 0) >= LIVE71_FROM):
+        return False
+    feed = feed or {}
+    if feed.get('open') is False or (feed.get('score') and feed['score'] != [hg, ag]):
+        return False
+    upd = feed.get('updated')
+    take_from = math.ceil((1 + _cfg('LIVE_PROBABLE_MIN_EDGE', 3) / 100) / (best['prob'] / 100) * 100 - 1e-9) / 100
+    rec['l71'] = {'ts': int(now_ts), 'minute': minute, 'score': [hg, ag], 'label': best['label'],
+                  'odds': best['odds'], 'take_from': take_from, 'prob': best['prob'], 'edge': best['edge'],
+                  'market_prob': best.get('market_prob'),
+                  'odds_age': max(0, int(now_ts) - upd) if upd else None, 'result': None}
+    logger.info(f"⏱ 71–85' (бумага): {rec.get('home')}–{rec.get('away')} {hg}:{ag} {minute}' "
+                f"{best['label']} @ {best['odds']} p={best['prob']}%")
+    strategy_auto.push('live71', f"{rec.get('home')} – {rec.get('away')} {hg}:{ag} ({minute}')\n"
+                                 f"{best['label']}, брать от {take_from:.2f} (сейчас {best['odds']})")
+    return True
+
+
+def live71_report(days=365, now_ts=None):
+    """Счёт «71–85'»: только новые матчи, по одной ставке на матч."""
+    now_ts = now_ts if now_ts is not None else time.time()
+    since = now_ts - days * 86400
+    rows = [{'fixture_id': fid, 'home': r.get('home'), 'away': r.get('away'), 'void': r.get('ft') == 'void', **r['l71']}
+            for fid, r in _load().items() if r.get('l71') and r['l71'].get('ts', 0) >= since]
+    done = [r for r in rows if r.get('result') in ('won', 'lost')]
+    n = len(done)
+    hits = sum(1 for r in done if r['result'] == 'won')
+    pnl = sum((r['odds'] - 1) if r['result'] == 'won' else -1 for r in done)
+    ages = sorted(r['odds_age'] for r in rows if r.get('odds_age') is not None)
+    rows.sort(key=lambda r: -r.get('ts', 0))
+    return {
+        'days': days, 'n': n, 'pending': sum(1 for r in rows if not r.get('result') and not r['void']), 'hits': hits,
+        'hit_rate': round(hits / n * 100, 1) if n else None,
+        'expected_hit_rate': round(sum(r['prob'] for r in done) / n, 1) if n else None,
+        'breakeven': round(sum(1 / r['odds'] for r in done) / n * 100, 1) if n else None,
+        'avg_odds': round(sum(r['odds'] for r in done) / n, 2) if n else None,
+        'profit': round(pnl, 2), 'roi': round(pnl / n * 100, 1) if n else None,
+        'odds_age_median': ages[len(ages) // 2] if ages else None,
+        'before': LIVE71_BEFORE, 'target': LIVE71_TARGET, 'recent': rows[:30],
+    }
+
+
+def live71_report_lines(now_ts=None):
+    r = live71_report(now_ts=now_ts)
+    if not r['n'] and not r['pending']:
+        return []
+    line = f"Ставки на 71–85': {r['n']}/{r['target']}"
+    if r['n']:
+        line += (f", прошло {r['hit_rate']}% (для нуля нужно {r['breakeven']}%), "
+                 f"ROI {r['roi']:+.1f}%, средний кэф {r['avg_odds']}")
+    if r['pending']:
+        line += f", ждут итога {r['pending']}"
+    return [line]
 
 
 # ------------------------------------------------------------
