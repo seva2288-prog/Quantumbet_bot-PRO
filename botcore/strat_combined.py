@@ -48,7 +48,7 @@ from botcore.strat_value import *  # noqa: F401,F403
 from botcore.lm_helpers import *  # noqa: F401,F403
 from botcore.strat_lm import *  # noqa: F401,F403
 from botcore.results import *  # noqa: F401,F403
-from botcore import odds_age, strategy_auto
+from botcore import experiment, odds_age, strategy_auto
 
 __all__ = [
     'calc_match_score',
@@ -127,6 +127,9 @@ def find_top_matches_with_tm25(matches):
     logger.info("🎯 СТРАТЕГИИ: LINE MOVEMENT + рыночные (value, ТМ 2.5, top)")
     logger.info("=" * 60)
 
+    # экспериментальные лиги идут отдельным счётом (п. 6), в основные стратегии не попадают
+    matches, exp_matches = experiment.split(matches)
+
     # 1. Запускаем ТОЛЬКО поиск движения линии
     # ★★★ ФИКС: Делаем снимки ПЕРЕД запуском LM ★★★
     try:
@@ -190,6 +193,12 @@ def find_top_matches_with_tm25(matches):
     except Exception as e:
         logger.exception(f"❌ Бумага «азиатские линии» упала: {e}")
 
+    # 6. Экспериментальные лиги: те же правила, отдельный счёт
+    try:
+        experiment.record_picks(exp_matches)
+    except Exception as e:
+        logger.exception(f"❌ Экспериментальные лиги упали: {e}")
+
     return picks
 
 
@@ -249,25 +258,26 @@ def _with_fresh_odds(matches, now=None):
     return out
 
 
-def find_market_picks(matches, exclude=()):
-    """top + value + ТМ 2.5 в рыночном режиме; по матчу одна ставка с наибольшим перевесом."""
+def find_market_picks(matches, exclude=(), leagues=None):
+    """top + value + ТМ 2.5 в рыночном режиме; по матчу одна ставка с наибольшим перевесом.
+    leagues — свой список лиг (эксперимент): режим стратегий тогда не применяется, ставки пишет вызывающий."""
     if not getattr(Config, 'MARKET_STRATEGIES_ENABLED', True):
         return []
     if not getattr(Config, 'MARKET_ANCHOR_ENABLED', False):
         # без привязки к рынку стратегии ставят по шаблонным кэфам (минус на бэктесте)
         logger.info("⏭️ Рыночные стратегии пропущены: MARKET_ANCHOR_ENABLED выключен")
         return []
-    allowed = {int(x) for x in (getattr(Config, 'MARKET_LEAGUE_IDS', None) or [])}
+    allowed = {int(x) for x in (leagues or getattr(Config, 'MARKET_LEAGUE_IDS', None) or [])}
     league_of = {((m or {}).get('fixture') or {}).get('id'): _league_id(m) for m in (matches or [])}
     if allowed:
         matches = [m for m in (matches or []) if _league_id(m) in allowed]
     matches = _with_fresh_odds(matches)
     logger.info(f"🎯 Рыночные стратегии: {len(matches)} матчей в лигах рынка со свежими кэфами")
     taken = {m.get('fixture_id') for m in exclude if m.get('fixture_id')}
-    return [p for day in _by_day(matches) for p in _market_day(day, taken, league_of)]
+    return [p for day in _by_day(matches) for p in _market_day(day, taken, league_of, by_mode=not leagues)]
 
 
-def _market_day(matches, taken, league_of):
+def _market_day(matches, taken, league_of, by_mode=True):
     """Рыночные стратегии по матчам одного игрового дня."""
     matches = [m for m in matches if ((m or {}).get('fixture') or {}).get('id') not in taken]
     found = []
@@ -277,8 +287,8 @@ def _market_day(matches, taken, league_of):
         try:
             res = fn(matches) or []
             logger.info(f"🎯 [{name}] кандидатов: {len(res)}")
-            found.extend(strategy_auto.split_picks(
-                [m for m in res if (m.get('best_bet') or {}).get('market_anchored')]))
+            res = [m for m in res if (m.get('best_bet') or {}).get('market_anchored')]
+            found.extend(strategy_auto.split_picks(res) if by_mode else res)
         except Exception as e:
             logger.exception(f"❌ Стратегия {name} упала: {e}")
 
@@ -300,7 +310,7 @@ def _market_day(matches, taken, league_of):
     return picks[:limit]
 
 
-def find_probable_picks(matches, exclude=(), get_odds=None):
+def find_probable_picks(matches, exclude=(), get_odds=None, leagues=None):
     """
     Стратегия «Вероятные исходы» (source='probable'): по каждому матчу лиг рынка —
     самый вероятный исход с p ≥ PROBABLE_MIN_PROB и кэфом выше честного на MARKET_MIN_EDGE+.
@@ -310,7 +320,7 @@ def find_probable_picks(matches, exclude=(), get_odds=None):
         return []
     from botcore import probable
     get_odds = get_odds or football_api.get_match_odds
-    allowed = {int(x) for x in (getattr(Config, 'MARKET_LEAGUE_IDS', None) or [])}
+    allowed = {int(x) for x in (leagues or getattr(Config, 'MARKET_LEAGUE_IDS', None) or [])}
     taken = {m.get('fixture_id') for m in exclude or () if m.get('fixture_id')}
     min_prob = float(getattr(Config, 'PROBABLE_MIN_PROB', 60)) / 100
     min_edge = float(getattr(Config, 'MARKET_MIN_EDGE', 2.0)) / 100

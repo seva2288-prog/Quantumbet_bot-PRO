@@ -348,7 +348,7 @@ def get_matches_with_factors(quiet=False):
     Дальние матчи без свежей линии не возвращаются: ставить по ним нельзя, а формы и травмы тратят запросы.
     quiet=True — без служебных сообщений о ходе поиска (ночной запуск).
     """
-    from botcore import odds_age, week_matches
+    from botcore import experiment, odds_age, week_matches
     now_msk = datetime.now() + timedelta(hours=TIMEZONE_OFFSET)
     days = week_matches.dates(now=now_msk)
     near = (now_msk + timedelta(days=1)).strftime('%Y-%m-%d') if now_msk.hour >= 22 else days[0]
@@ -411,7 +411,7 @@ def get_matches_with_factors(quiet=False):
             }
 
             weather = None
-            if not far:
+            if not far and not experiment.is_experiment(league_id):
                 # Режим наблюдения Poisson: только запись прогноза, на ставки не влияет
                 try:
                     from botcore.poisson_shadow import shadow_log_fixture

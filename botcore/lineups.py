@@ -183,7 +183,8 @@ def lineups_job(request=None, get_odds=None, record=None, now=None):
     get_odds = get_odds or clv_tracker.fetch_fixture_odds
     record = record or strategy_auto.submit
     now = now or datetime.now(timezone.utc)
-    leagues = set(getattr(Config, 'LEAGUES', []) or [])
+    from botcore import experiment
+    leagues = set(getattr(Config, 'LEAGUES', []) or []) - set(experiment.league_ids())
     added = 0
     with _lock:
         state = _load()

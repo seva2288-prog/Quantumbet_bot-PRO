@@ -256,7 +256,9 @@ def api_my_bet_item(bet_id):
 @app.route('/api/live_probable/paper', methods=['GET'])
 def api_live_probable_paper():
     from botcore import live_probable
-    return jsonify({'status': 'ok', **live_probable.paper_report(_int_arg('days', 30, 1, 365))})
+    days = _int_arg('days', 30, 1, 365)
+    return jsonify({'status': 'ok', **live_probable.paper_report(days),
+                    'experiment': live_probable.paper_report(days, exp=True)})
 
 
 @app.route('/api/live_probable/live71', methods=['GET'])

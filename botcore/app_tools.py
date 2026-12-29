@@ -238,7 +238,8 @@ SOURCE_NAMES = {'line_movement': 'Line Movement', '70_percent': 'Топ (70%+)',
                 'probable': 'Вероятные исходы',
                 'paper_nl_draw': 'Бумага: ничья Эредивизи', 'paper_pt_home': 'Бумага: гранды Португалии дома',
                 'paper_lineup': 'Бумага: составы', 'paper_lineup_inv': 'Бумага: составы (инверсия)',
-                'paper_dc_pair': 'Бумага: пары двойного шанса', 'paper_late_value': 'Бумага: поздний скан'}
+                'paper_dc_pair': 'Бумага: пары двойного шанса', 'paper_late_value': 'Бумага: поздний скан',
+                'exp_dz2': 'Эксперимент: 2-я лига Алжира', 'paper_exp_dz2': 'Бумага: 2-я лига Алжира'}
 
 
 def _week(s):

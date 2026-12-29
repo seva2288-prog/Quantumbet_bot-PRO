@@ -344,6 +344,11 @@ class Config:
         2, 3, 848,       # Лига чемпионов, Лига Европы, Лига конференций
     ]
 
+    # ★ Экспериментальные лиги: матчи, проверка кэфа и лайв в приложении есть, но ставки идут
+    #   отдельным бумажным счётом (стратегии exp_dz2 и exp_dz2_live в botcore/strategy_auto.py)
+    #   и не смешиваются с итогами остальных лиг. Пустой список = эксперимент выключен.
+    EXPERIMENT_LEAGUE_IDS = [187]    # Алжир: Ligue 2 (линия Pinnacle есть с сезона 26/27)
+
     LINE_MOVEMENT_SNAPSHOT_INTERVAL_MIN = 30    # как часто снимать кэфы (мин)
     LINE_MOVEMENT_SNAPSHOT_DAYS_AHEAD = 1       # сегодня + N дней вперёд (МСК)
     LINE_MOVEMENT_SNAPSHOT_HEARTBEAT_MIN = 25   # писать снимок, даже если кэф не изменился
@@ -628,7 +633,7 @@ class Config:
         164: ("Норвегия", "🇳🇴"), 165: ("Норвегия", "🇳🇴"),
         166: ("Хорватия", "🇭🇷"), 167: ("Хорватия", "🇭🇷"),
         206: ("Швейцария", "🇨🇭"), 207: ("Швейцария", "🇨🇭"),
-        187: ("Австрия", "🇦🇹"),
+        187: ("Алжир", "🇩🇿"), 218: ("Австрия", "🇦🇹"),
         197: ("Греция", "🇬🇷"), 198: ("Греция", "🇬🇷"),
         261: ("Чехия", "🇨🇿"), 345: ("Чехия", "🇨🇿"),
         113: ("Швеция", "🇸🇪"),
@@ -668,8 +673,8 @@ class Config:
     # ============================================================
     # ★ ЛИГИ (Резервный список, если USE_API_LEAGUES = False)
     # ============================================================
-    # ★ Поиск матчей: лиги Line Movement + лиги рыночных стратегий
-    LEAGUES = sorted(set(LINE_MOVEMENT_LEAGUE_IDS) | set(MARKET_LEAGUE_IDS))
+    # ★ Поиск матчей: лиги Line Movement + лиги рыночных стратегий + эксперимент
+    LEAGUES = sorted(set(LINE_MOVEMENT_LEAGUE_IDS) | set(MARKET_LEAGUE_IDS) | set(EXPERIMENT_LEAGUE_IDS))
 
     # ★ Еврокубки: без фильтра по месту в таблице (в общем этапе ЛЧ 36 команд).
     #   Line Movement их не берёт — у него свой список LINE_MOVEMENT_LEAGUE_IDS.
@@ -688,7 +693,7 @@ class Config:
         88: "Eredivisie", 89: "Eerste Divisie", 94: "Primeira Liga", 95: "Segunda Liga",
         144: "Pro League", 145: "Challenger Pro League", 203: "Süper Lig", 204: "TFF 1. Lig",
         235: "РПЛ", 236: "Первая Лига", 333: "Premier League Ukraine", 334: "Persha Liga",
-        179: "Premiership", 180: "Championship", 187: "Bundesliga Austria", 188: "Australia Cup",
+        179: "Premiership", 180: "Championship", 187: "Ligue 2 Algeria", 218: "Bundesliga Austria", 188: "Australia Cup",
         206: "Super League", 207: "Challenge League", 198: "Super League 2", 197: "Super League",
         261: "National Division", 345: "FNL", 106: "Ekstraklasa", 107: "I Liga",
         119: "Superliga", 120: "1. Division", 164: "Eliteserien", 165: "OBOS-ligaen",

@@ -356,12 +356,12 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
         from botcore.ht_stats import _parse_live_odds as parse_live
     pre_fetch = pre_fetch or (lambda fid: pre_from_line_watch(fid) or pre_from_odds(fid, request))
     now_ts = now_ts if now_ts is not None else time.time()
-    from botcore import strategy_auto
+    from botcore import experiment, strategy_auto
     from botcore.late85 import league_ids
     data = _load()
     new_picks = 0
 
-    live = request('/fixtures', {'live': '-'.join(str(x) for x in league_ids())})
+    live = request('/fixtures', {'live': '-'.join(str(x) for x in sorted({*league_ids(), *experiment.league_ids()}))})
     fixtures = [f for f in (live or {}).get('response') or []
                 if ((f.get('fixture') or {}).get('status') or {}).get('short') in ('1H', 'HT', '2H')]
     feed = {}
@@ -389,6 +389,8 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
             rec = data[fid] = {'home': (t.get('home') or {}).get('name'), 'away': (t.get('away') or {}).get('name'),
                                'league': (f.get('league') or {}).get('id'), 'ts': int(now_ts),
                                'pre': None, 'pre_tries': 0, 'picks': {}, 'ft': None}
+            if experiment.is_experiment(rec['league']):
+                rec['exp'] = True            # экспериментальная лига: свой счёт, в общие итоги не входит
         if rec['pre'] is None and rec.get('pre_tries', 0) < 2:
             rec['pre_tries'] = rec.get('pre_tries', 0) + 1
             try:
@@ -405,19 +407,20 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
                        'score': [hg, ag], 'red': [rh, ra], 'has_odds': bool(odds),
                        'outcomes': res['outcomes'], 'pre_source': rec['pre'].get('source')}
         try:
-            if ht2_check(rec, st.get('short'), st.get('elapsed'), hg, ag, rh, ra, odds, now_ts):
+            if not rec.get('exp') and ht2_check(rec, st.get('short'), st.get('elapsed'), hg, ag, rh, ra, odds, now_ts):
                 new_picks += 1
         except Exception as e:
             logger.warning(f"ht2 {fid}: {e}")
         b = res['best']
         l71 = False
+        key = experiment.LIVE_KEY if rec.get('exp') else 'live_probable'
         try:
-            l71 = live71_check(rec, b, st.get('short'), st.get('elapsed'), hg, ag, feed.get(fid), now_ts)
+            l71 = not rec.get('exp') and live71_check(rec, b, st.get('short'), st.get('elapsed'), hg, ag, feed.get(fid), now_ts)
             new_picks += int(l71)
         except Exception as e:
             logger.warning(f"live71 {fid}: {e}")
         if b and b['label'] not in rec['picks'] and getattr(Config, 'LIVE_PROBABLE_PAPER_ENABLED', True) \
-                and strategy_auto.mode('live_probable') != 'off':
+                and strategy_auto.mode(key) != 'off':
             rec['picks'][b['label']] = {'ts': int(now_ts), 'minute': st.get('elapsed'), 'period': st.get('short'),
                                         'score': [hg, ag], 'odds': b['odds'], 'prob': b['prob'], 'edge': b['edge'],
                                         'result': None}
@@ -425,9 +428,9 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
             logger.info(f"🎲 Лайв-исход (бумага): {rec['home']}–{rec['away']} {hg}:{ag} {st.get('elapsed')}' "
                         f"{b['label']} @ {b['odds']} p={b['prob']}% перевес {b['edge']}%")
             if not (l71 and strategy_auto.mode('live71') == 'real'):      # об этом матче уже написали
-                strategy_auto.push('live_probable', f"{rec['home']} – {rec['away']} {hg}:{ag} ({st.get('elapsed')}')\n"
-                                                    f"{b['label']} @ {b['odds']}, вероятность {b['prob']}%, "
-                                                    f"перевес +{b['edge']}%")
+                strategy_auto.push(key, f"{rec['home']} – {rec['away']} {hg}:{ag} ({st.get('elapsed')}')\n"
+                                        f"{b['label']} @ {b['odds']}, вероятность {b['prob']}%, "
+                                        f"перевес +{b['edge']}%")
 
     # итог: матчи, которые закончились или пропали из live
     live_ids = {str((f.get('fixture') or {}).get('id')) for f in fixtures}
@@ -487,12 +490,15 @@ def cards_for(fids, now_ts=None):
     return out
 
 
-def paper_report(days=30, now_ts=None):
-    """Итоги бумажных лайв-сигналов: сколько, проходимость против ожидаемой, ROI."""
+def paper_report(days=30, now_ts=None, exp=False):
+    """Итоги бумажных лайв-сигналов: сколько, проходимость против ожидаемой, ROI.
+    exp=True — только экспериментальные лиги, иначе только обычные."""
     now_ts = now_ts if now_ts is not None else time.time()
     since = now_ts - days * 86400
     rows = []
     for fid, rec in _load().items():
+        if bool(rec.get('exp')) != exp:
+            continue
         for label, pk in (rec.get('picks') or {}).items():
             if pk.get('ts', 0) >= since:
                 rows.append({'fixture_id': fid, 'home': rec.get('home'), 'away': rec.get('away'),
