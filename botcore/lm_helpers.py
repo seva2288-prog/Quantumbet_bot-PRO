@@ -37,7 +37,7 @@ from app.llm import (
 )
 
 
-from botcore import odds_age
+from botcore import experiment, odds_age
 from botcore.common import *  # noqa: F401,F403
 from botcore.football_api import *  # noqa: F401,F403
 from botcore.autobet import *  # noqa: F401,F403
@@ -140,9 +140,9 @@ def lm_filter(items):
 
 
 def _app_league_ids():
-    """Лиги, ставки которых показывает приложение: Line Movement + рыночные стратегии."""
+    """Лиги приложения: Line Movement + рыночные стратегии + экспериментальные."""
     market = getattr(Config, 'MARKET_LEAGUE_IDS', None) or getattr(Config, 'LEAGUES', None) or []
-    return sorted(set(_lm_league_ids()) | {int(x) for x in market})
+    return sorted(set(_lm_league_ids()) | {int(x) for x in market} | set(experiment.league_ids()))
 
 
 def is_app_item(rec):

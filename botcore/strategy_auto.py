@@ -70,6 +70,9 @@ STRATEGIES = {
     'ht2': {'name': 'Камбэк фаворита (перерыв)', 'journal': 'ht2', 'metric': 'roi', 'target': 50},
     'var_over': {'name': 'Отмена гола → ТБ 1-го тайма', 'journal': 'var', 'metric': 'roi', 'target': 100},
     'var_under': {'name': 'Отмена гола → ТМ 1-го тайма', 'journal': 'var', 'metric': 'roi', 'target': 100},
+    'exp_dz2': {'name': 'Эксперимент: 2-я лига Алжира', 'sources': ('exp_dz2',)},
+    'exp_dz2_live': {'name': 'Эксперимент: 2-я лига Алжира, лайв', 'journal': 'live_exp', 'metric': 'roi',
+                     'target': 100},
     'late85': {'name': "Поздний гол 85'+", 'journal': 'late85', 'metric': 'roi', 'target': 100, 'mode': 'real'},
 }
 _BY_SOURCE = {s: k for k, m in STRATEGIES.items() for s in m.get('sources', ())}
@@ -286,9 +289,11 @@ def _journal_rows(key, since):
         for p in cards_paper._load()['picks']:
             if p.get('source') == 'paper_' + key:
                 add(p['fid'], p.get('at'), p.get('odds'), _won(p.get('result')), p.get('clv'))
-    elif kind == 'live':
+    elif kind in ('live', 'live_exp'):
         from botcore import live_probable
         for fid, r in live_probable._load().items():
+            if bool(r.get('exp')) != (kind == 'live_exp'):
+                continue
             for pk in (r.get('picks') or {}).values():
                 add(fid, _ts_iso(pk.get('ts') or 0), pk.get('odds'), _won(pk.get('result')))
     elif kind == 'live71':
