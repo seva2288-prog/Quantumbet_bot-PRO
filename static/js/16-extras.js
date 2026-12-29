@@ -399,6 +399,7 @@ async function loadPaperPage() {
     loadStrategyAuto();
     loadPaperCards();
     loadPaperLineups();
+    loadPaperLive71();
     loadPaperLive();
     loadPaperHt2();
     loadPaperVar();
@@ -494,6 +495,28 @@ async function loadPaperHt2() {
             <div><b>${d.avg_odds ?? '—'}</b><span>средний кэф</span></div>
         </div>
         ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние сигналы</div>${recent}</div>` : '<div style="font-size:10px;color:var(--text-tertiary);margin-top:8px;">Пока сигналов не было</div>'}`;
+}
+
+async function loadPaperLive71() {
+    const box = document.getElementById('paperLive71');
+    if (!box) return;
+    const d = await apiJson('/api/live_probable/live71?t=' + Date.now());
+    if (d.status !== 'ok') { box.innerHTML = `<div style="font-size:11px;">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    const pct = v => v == null ? '—' : v + '%';
+    const recent = (d.recent || []).slice(0, 10).map(r => `<div class="bm-row">
+        <span>${escapeHtml(r.home || '')} – ${escapeHtml(r.away || '')} · ${escapeHtml(String(r.minute))}' ${escapeHtml((r.score || []).join(':'))} · ${escapeHtml(r.label)} @ ${fmtOdds(r.odds)}</span>
+        <span>${r.result === 'won' ? '✅' : r.result === 'lost' ? '❌' : r.void ? '↩️' : '⏳'}</span></div>`).join('');
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">Без денег: первый сигнал матча на 71–85-й минуте, одна ставка на матч. После ${d.target} ставок бот сам проверит итог. Если плюс не случайный, начнёт присылать такие ставки в Telegram. Прежние ${d.before.n} сигналов (доходность ${fmtSigned(d.before.roi)}) сюда не входят.</div>
+        <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
+            <div style="height:100%;width:${Math.min(100, Math.round(d.n / d.target * 100))}%;background:var(--emerald-400);"></div></div>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${d.n} из ${d.target} ставок · ждут итога ${d.pending}</div>
+        <div class="tools-stats">
+            <div><b>${pct(d.hit_rate)}</b><span>зашло</span></div>
+            <div><b>${pct(d.breakeven)}</b><span>нужно, чтобы выйти в ноль</span></div>
+            <div><b style="color:${signColor(d.roi)};">${fmtSigned(d.roi)}</b><span>доходность</span></div>
+            <div><b>${d.avg_odds ?? '—'}</b><span>средний кэф</span></div>
+        </div>
+        ${recent ? `<div style="margin-top:8px;"><div style="font-size:10px;color:var(--text-tertiary);">Последние ставки</div>${recent}</div>` : '<div style="font-size:10px;color:var(--text-tertiary);margin-top:8px;">Пока ставок не было</div>'}`;
 }
 
 async function loadPaperLive() {

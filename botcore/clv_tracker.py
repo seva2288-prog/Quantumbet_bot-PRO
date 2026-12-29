@@ -475,9 +475,9 @@ def build_report(days=7, now=None):
         msg += ["", "<b>Бумага: карточки (за всё время):</b>"] + [html.escape(x) for x in cl]
     try:
         from botcore import live_probable
-        hl = live_probable.ht2_report_lines()
+        hl = live_probable.live71_report_lines() + live_probable.ht2_report_lines()
     except Exception as e:
-        logger.error(f"ht2 report: {e}")
+        logger.error(f"live paper report: {e}")
         hl = []
     if hl:
         msg += ["", "<b>Бумага: лайв</b>"] + [html.escape(x) for x in hl]
