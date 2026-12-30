@@ -404,8 +404,14 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
         odds = odds_map.get(fid) or {}
         res = evaluate(rec['pre']['lh'], rec['pre']['la'], hg, ag, st.get('short'), st.get('elapsed'), rh, ra, odds)
         rec['last'] = {'ts': int(now_ts), 'period': st.get('short'), 'minute': st.get('elapsed'),
-                       'score': [hg, ag], 'red': [rh, ra], 'has_odds': bool(odds),
+                       'score': [hg, ag], 'red': [rh, ra], 'has_odds': has_prices(odds), 'feed': (feed.get(fid) or {}).get('lines'),
                        'outcomes': res['outcomes'], 'pre_source': rec['pre'].get('source')}
+        if st.get('short') == '2H' and LIVE71_FROM <= int(st.get('elapsed') or 0) <= LIVE71_TO:
+            # что бот видел на 71–85': чтобы потом ответить, почему ставки не было
+            rec.setdefault('seen71', []).append({
+                'minute': st.get('elapsed'), 'score': [hg, ag], 'red': [rh, ra], 'feed': feed.get(fid),
+                'outcomes': [{k: r[k] for k in ('label', 'prob', 'odds', 'edge', 'verdict')}
+                             for r in res['outcomes'] if r['prob'] >= _cfg('LIVE_PROBABLE_MIN_PROB', 60)]})
         try:
             if not rec.get('exp') and ht2_check(rec, st.get('short'), st.get('elapsed'), hg, ag, rh, ra, odds, now_ts):
                 new_picks += 1
@@ -463,6 +469,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
     for r in data.values():                  # снимок лайва старых матчей не нужен, остаётся только ставка
         if (r.get('ts') or 0) < now_ts - 2 * 86400:
             r.pop('last', None)
+            r.pop('seen71', None)
     _save(data)
     for rec in ended:                        # после записи на диск: перезапуск не пришлёт итог второй раз
         try:
@@ -554,8 +561,24 @@ LIVE71_FROM, LIVE71_TO = 71, 85
 LIVE71_BEFORE = {'n': 55, 'hit_rate': 87.3, 'expected': 71.1, 'roi': 31.2}
 
 
+def has_prices(odds):
+    """Есть ли в разобранной линии хоть один кэф (матч бывает в ответе и с пустой линией)."""
+    odds = odds or {}
+    return bool(odds.get('1x2') or odds.get('ou') or odds.get('btts'))
+
+
+def feed_lines(item):
+    """Сколько рынков и кэфов прислал API и сколько закрыто: {'markets', 'prices', 'suspended', 'names'}."""
+    bets = item.get('odds')
+    if not isinstance(bets, list):
+        bets = [b for bk in item.get('bookmakers') or [] for b in bk.get('bets') or []]
+    vals = [v for b in bets for v in b.get('values') or []]
+    return {'markets': len(bets), 'prices': len(vals), 'suspended': sum(1 for v in vals if v.get('suspended')),
+            'names': sorted({str(b.get('name')) for b in bets})[:15]}
+
+
 def feed_state(item):
-    """Состояние лайв-линии из ответа /odds/live: {'open', 'score', 'updated'}; чего нет в ответе — None."""
+    """Состояние лайв-линии из ответа /odds/live: {'open', 'score', 'updated', 'lines'}; чего нет — None."""
     st = item.get('status') or {}
     t = item.get('teams') or {}
     hg, ag = (t.get('home') or {}).get('goals'), (t.get('away') or {}).get('goals')
@@ -564,7 +587,8 @@ def feed_state(item):
     except ValueError:
         upd = None
     return {'open': not any(st.get(k) for k in ('stopped', 'blocked', 'finished')),
-            'score': [int(hg), int(ag)] if hg is not None and ag is not None else None, 'updated': upd}
+            'score': [int(hg), int(ag)] if hg is not None and ag is not None else None, 'updated': upd,
+            'lines': feed_lines(item)}
 
 
 def live71_key(rec):
@@ -598,6 +622,13 @@ def live71_check(rec, best, period, elapsed, hg, ag, feed, now_ts):
     strategy_auto.push(key, f"{rec.get('home')} – {rec.get('away')} {hg}:{ag} ({minute}')\n"
                             f"{best['label']}, брать от {take_from:.2f} (сейчас {best['odds']})")
     return True
+
+
+def seen71(fid):
+    """Что бот видел в матче на 71–85': минута, счёт, состояние линии, исходы от порога вероятности."""
+    rec = _load().get(str(fid)) or {}
+    return {'home': rec.get('home'), 'away': rec.get('away'), 'pre': rec.get('pre'), 'bet': rec.get('l71'),
+            'seen': rec.get('seen71') or []}
 
 
 def live71_result_text(rec, now_ts=None):
