@@ -843,11 +843,11 @@ function liveProbableHtml(lp, fid) {
     }).join('');
     const paper = (lp.paper || []).map(p => `${escapeHtml(p.label)} @ ${Number(p.odds).toFixed(2)} на ${escapeHtml(String(p.minute))}'`).join(', ');
     const red = (lp.red || [0, 0]).some(x => x) ? ' · есть удаление' : '';
-    const noOdds = lp.has_odds ? '' : ' · лайв-кэфов нет';
+    const noOdds = lp.has_odds ? '' : ' · <b>лайв-кэфов сейчас нет, поэтому сигнала быть не может</b>';
     const key = String(fid);
     return `<details class="live-prob" style="margin-top:6px;font-size:11px;padding:6px 8px;border-radius:10px;border:1px solid ${best ? 'rgba(52,211,153,0.55)' : 'var(--border-color)'};"
         ${liveProbOpen.has(key) ? 'open' : ''} ontoggle="this.open ? liveProbOpen.add('${key}') : liveProbOpen.delete('${key}')">
-        <summary style="cursor:pointer;">🎲 <b>Вероятные исходы</b>${best ? ` · ✅ <b>${escapeHtml(best.label)} @ ${Number(best.odds).toFixed(2)}</b> (${best.prob}%)` : ` · ${escapeHtml(lp.outcomes[0].label)} ${lp.outcomes[0].prob}%`}</summary>
+        <summary style="cursor:pointer;">🎲 <b>Вероятные исходы</b>${best ? ` · ✅ <b>${escapeHtml(best.label)} @ ${Number(best.odds).toFixed(2)}</b> (${best.prob}%)` : ` · ${escapeHtml(lp.outcomes[0].label)} ${lp.outcomes[0].prob}%${lp.has_odds ? '' : ' · нет лайв-кэфов'}`}</summary>
         <div style="line-height:1.6;margin-top:4px;">${rows}</div>
         <div style="font-size:10px;color:var(--text-tertiary);margin-top:4px;">По линии Pinnacle до матча, счёту и минуте${red}${noOdds}. ✅ — вероятность от 60% и лайв-кэф выше честного на 3%+. Лайв-кэфы с большой маржой и задержкой: сигналы пока ведутся на бумаге.${paper ? ' Записано: ' + paper + '.' : ''}</div>
     </details>`;

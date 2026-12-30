@@ -271,6 +271,13 @@ def api_live_probable_live71():
                     'other': live_probable.live71_report(days, exp=True)})
 
 
+@app.route('/api/live_probable/seen71', methods=['GET'])
+def api_live_probable_seen71():
+    """Почему по матчу не было ставки на 71–85': ?fixture=<id> (хранится 1–2 дня)."""
+    from botcore import live_probable
+    return jsonify({'status': 'ok', **live_probable.seen71(_int_arg('fixture', 0, 0, 10 ** 9))})
+
+
 @app.route('/api/live_probable/ht2', methods=['GET'])
 def api_live_probable_ht2():
     """Бумага «Камбэк фаворита»: хозяин-фаворит −2 в перерыве -> П1."""

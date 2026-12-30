@@ -223,8 +223,12 @@ def test_live71_rules():
 def test_feed_state():
     item = {'status': {'stopped': False, 'blocked': True, 'finished': False}, 'update': '2026-12-29T12:00:00+00:00',
             'teams': {'home': {'goals': 2}, 'away': {'goals': 0}}}
-    assert lp.feed_state(item) == {'open': False, 'score': [2, 0], 'updated': 1798545600}
-    assert lp.feed_state({}) == {'open': True, 'score': None, 'updated': None}
+    st = lp.feed_state(item)
+    assert (st['open'], st['score'], st['updated']) == (False, [2, 0], 1798545600)
+    st = lp.feed_state({})
+    assert (st['open'], st['score'], st['updated'], st['lines']['markets']) == (True, None, None, 0)
+    lines = lp.feed_lines({'odds': [{'name': 'Fulltime Result', 'values': [{'odd': '2', 'suspended': True}, {'odd': '3'}]}]})
+    assert lines == {'markets': 1, 'prices': 2, 'suspended': 1, 'names': ['Fulltime Result']}
 
 
 def test_live71_job_counts_only_new_signals():
@@ -285,3 +289,21 @@ def test_live71_result_push_once(monkeypatch, exp, key):
     assert [k for k, _ in sent] == [key] * 3                              # второй проход ничего не шлёт
     assert sent[0][1].startswith('❌ Не зашла: X @ 1.44\nA – B 4:2 (ставка на 83\' при 2:2)\nВсего зашло 1 из 2')
     assert sent[1][1].startswith('✅ Зашла') and 'не доигран' in sent[2][1]
+
+
+def test_seen71_explains_missing_bet():
+    """Матч есть в лайв-линии, но все кэфы закрыты: ставки нет, причина записана."""
+    empty = {'1x2': {}, 'ou': {}, 'btts': {}, 'ou1h': {}}
+
+    def request(ep, params):
+        if ep == '/fixtures':
+            return {'response': [_fixture(404, '2H', 81, 0, 0)]}
+        return {'response': [{'fixture': {'id': 404}, 'odds': [
+            {'name': 'Fulltime Result', 'values': [{'value': 'Draw', 'odd': '1.5', 'suspended': True}]}]}]}
+    lp.live_probable_job(request=request, parse_live=lambda r: (empty, []), now_ts=1000,
+                         pre_fetch=lambda fid: {'lh': 1.0, 'la': 1.3, 'source': 'Pinnacle'})
+    s = lp.seen71(404)
+    assert s['bet'] is None and s['seen'][0]['feed']['lines']['suspended'] == 1
+    assert {o['verdict'] for o in s['seen'][0]['outcomes']} == {'no_price'}
+    assert lp.cards_for([404], now_ts=1100)[404]['has_odds'] is False
+    assert lp.seen71(1)['seen'] == []
