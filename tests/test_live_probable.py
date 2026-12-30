@@ -265,3 +265,23 @@ def test_live71_other_leagues_counted_separately():
         ["Ставки на 71–85'", "Ставки на 71–85', другие лиги"]
     from botcore import strategy_auto
     assert [r['profit'] for k in ('live71', 'live71_exp') for r in strategy_auto.rows_for(k)] == [0.5, -1.0]
+
+
+@pytest.mark.parametrize('exp,key', [(None, 'live71'), ('exp_new', 'live71_exp')])
+def test_live71_result_push_once(monkeypatch, exp, key):
+    from botcore import strategy_auto
+    sent = []
+    monkeypatch.setattr(strategy_auto, 'push', lambda k, t: sent.append((k, t)))
+    bet = {'ts': 900, 'minute': 83, 'score': [2, 2], 'label': 'X', 'odds': 1.44, 'prob': 72.0, 'result': None}
+    recs = {str(i): {'home': 'A', 'away': 'B', 'ts': 900, 'ft': None, 'picks': {}, 'l71': dict(bet),
+                     **({'exp': exp} if exp else {})} for i in (1, 2, 3)}
+    lp._save(recs)
+
+    def request(ep, params):
+        return {'response': [] if 'ids' not in params else [
+            _fixture(1, 'FT', 90, 4, 2), _fixture(2, 'FT', 90, 2, 2), _fixture(3, 'ABD', 84, 2, 2)]}
+    for ts in (1000, 1200):
+        lp.live_probable_job(request=request, parse_live=lambda r: ({}, []), now_ts=ts)
+    assert [k for k, _ in sent] == [key] * 3                              # второй проход ничего не шлёт
+    assert sent[0][1].startswith('❌ Не зашла: X @ 1.44\nA – B 4:2 (ставка на 83\' при 2:2)\nВсего зашло 1 из 2')
+    assert sent[1][1].startswith('✅ Зашла') and 'не доигран' in sent[2][1]
