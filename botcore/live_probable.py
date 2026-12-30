@@ -436,6 +436,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
     live_ids = {str((f.get('fixture') or {}).get('id')) for f in fixtures}
     pend = [fid for fid, r in data.items() if (r.get('picks') or r.get('ht2') or r.get('l71'))
             and r.get('ft') is None and fid not in live_ids][:20]
+    ended = []                               # матчи со ставкой 71–85', по которым сейчас появился итог
     if pend:
         resp = request('/fixtures', {'ids': '-'.join(pend)})
         for f in (resp or {}).get('response') or []:
@@ -453,6 +454,8 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
                 settle_record(data[fid], ft)
             elif short in _DEAD:
                 data[fid]['ft'] = 'void'
+            if data[fid].get('l71') and data[fid].get('ft') is not None:
+                ended.append(data[fid])
     cutoff = now_ts - KEEP_DAYS * 86400
     for fid in [k for k, r in data.items() if (r.get('ts') or 0) < cutoff
                 or (not r.get('picks') and not r.get('ht2') and not r.get('l71') and (r.get('ts') or 0) < now_ts - 86400)]:
@@ -461,6 +464,11 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
         if (r.get('ts') or 0) < now_ts - 2 * 86400:
             r.pop('last', None)
     _save(data)
+    for rec in ended:                        # после записи на диск: перезапуск не пришлёт итог второй раз
+        try:
+            strategy_auto.push(live71_key(rec), live71_result_text(rec, now_ts))
+        except Exception as e:
+            logger.warning(f"live71 result: {e}")
     return new_picks
 
 
@@ -590,6 +598,18 @@ def live71_check(rec, best, period, elapsed, hg, ag, feed, now_ts):
     strategy_auto.push(key, f"{rec.get('home')} – {rec.get('away')} {hg}:{ag} ({minute}')\n"
                             f"{best['label']}, брать от {take_from:.2f} (сейчас {best['odds']})")
     return True
+
+
+def live71_result_text(rec, now_ts=None):
+    """Итог ставки 71–85' для Telegram: зашла или нет и общий счёт."""
+    p, ft = rec['l71'], rec.get('ft')
+    bet = f"{p['label']} @ {p['odds']}"
+    if p.get('result') not in ('won', 'lost'):
+        return f"↩️ {rec.get('home')} – {rec.get('away')}: матч не доигран\n{bet}, не считаем"
+    r = live71_report(now_ts=now_ts, exp=bool(rec.get('exp')))
+    return (f"{'✅ Зашла' if p['result'] == 'won' else '❌ Не зашла'}: {bet}\n"
+            f"{rec.get('home')} – {rec.get('away')} {ft[0]}:{ft[1]} (ставка на {p['minute']}' при {p['score'][0]}:{p['score'][1]})\n"
+            f"Всего зашло {r['hits']} из {r['n']}, доходность {r['roi']:+.1f}%")
 
 
 def live71_report(days=365, now_ts=None, exp=False):
