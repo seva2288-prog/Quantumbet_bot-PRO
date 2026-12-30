@@ -99,7 +99,7 @@ class Config:
     LIVE_PROBABLE_MAX_GAP = float(os.getenv("LIVE_PROBABLE_MAX_GAP", "12"))
     LIVE_PROBABLE_LAST_MINUTE = int(os.getenv("LIVE_PROBABLE_LAST_MINUTE", "85"))
 
-    # «Волна давления» в лайв-карточке: снимки ударов и угловых всех идущих матчей (botcore/pressure.py)
+    # «Кто давит» в лайв-карточке: снимки ударов и угловых всех идущих матчей (botcore/pressure.py)
     PRESSURE_ENABLED = os.getenv("PRESSURE_ENABLED", "true").lower() in ("1", "true", "yes")
     PRESSURE_MINUTES = int(os.getenv("PRESSURE_MINUTES", "2"))
     # Отдельный счёт сигналов на 71–85' (одна ставка на матч, до 150 матчей без денег)

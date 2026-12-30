@@ -119,8 +119,11 @@ function evMinute(e) {
     return (parseInt(a, 10) || 0) + (parseInt(b, 10) || 0);
 }
 
-// значки событий для таймлайна и волны давления; at — минута на шкале
-function liveMarksHtml(m, evs, pos) {
+function liveTimelineHtml(m) {
+    const minute = Number(m.minute) || 0;
+    const evs = (m.events || []).map(e => ({...e, at: evMinute(e)}));
+    const end = Math.max(90, minute, ...evs.map(e => e.at));
+    const pos = at => Math.max(0, Math.min(100, at / end * 100));
     // гол, после которого VAR его отменил: та же команда, ±3 минуты
     const goals = evs.filter(e => ['goal', 'penalty', 'own_goal'].includes(e.kind));
     evs.filter(e => e.kind === 'var').forEach(v => {
@@ -136,20 +139,12 @@ function liveMarksHtml(m, evs, pos) {
     };
     const what = {goal: 'Гол', penalty: 'Гол с пенальти', own_goal: 'Автогол', missed_penalty: 'Пенальти мимо',
                   red: 'Удаление', var: 'VAR', var_other: 'VAR'};
-    return evs.map(e => {
+    const marks = evs.map(e => {
         const team = e.side === 'home' ? m.home : m.away;
         const tip = `${e.minute}' ${what[e.kind] || ''}${e.cancelled ? ' (отменён VAR)' : ''}: ${e.player || ''} (${team || ''})${(e.kind === 'var' || e.kind === 'var_other') && e.detail ? ' — ' + e.detail : ''}`;
         return `<span class="tl-mark ${e.side === 'home' ? 'tl-top' : 'tl-bottom'}${e.cancelled ? ' tl-cancelled' : ''}${e.kind === 'var' || e.kind === 'var_other' ? ' tl-var-mark' : ''}"
-            style="left:${pos(e.x ?? e.at).toFixed(1)}%;" title="${escapeHtml(tip)}">${icon(e)}</span>`;
+            style="left:${pos(e.at).toFixed(1)}%;" title="${escapeHtml(tip)}">${icon(e)}</span>`;
     }).join('');
-}
-
-function liveTimelineHtml(m) {
-    const minute = Number(m.minute) || 0;
-    const evs = (m.events || []).map(e => ({...e, at: evMinute(e)}));
-    const end = Math.max(90, minute, ...evs.map(e => e.at));
-    const pos = at => Math.max(0, Math.min(100, at / end * 100));
-    const marks = liveMarksHtml(m, evs, pos);
     return `<div class="live-timeline">
         <div class="tl-lane-names"><span>${teamLogoHtml(m.home)}</span><span>${teamLogoHtml(m.away)}</span></div>
         <div class="tl-track">
@@ -165,145 +160,22 @@ function liveTimelineHtml(m) {
 }
 
 // ------------------------------------------------------------
-// волна давления: кто давил по пятиминуткам (botcore/pressure.py)
-// вверх — хозяева, вниз — гости; высота — перевес по ударам, ударам в створ и угловым
+// «Кто давит» за последние 10 минут (botcore/pressure.py): словами, одной полосой и обычными цифрами
 // ------------------------------------------------------------
-function liveWaveHtml(m) {
+function livePressureHtml(m) {
     const p = m.pressure;
-    if (!p || !(p.bars || []).length) return '';
-    const total = p.bars.length > 18 ? 24 : 18;                 // с дополнительным временем шкала до 120'
-    const end = total * p.step;
-    const pos = at => Math.max(0, Math.min(100, at / end * 100));
-    const top = Math.max(4, ...p.bars.filter(Boolean).map(b => Math.abs(b[0] - b[1])));
-    const bars = p.bars.map((b, i) => {
-        const from = i * p.step, span = `${from + 1}–${from + p.step}'`;
-        const box = `left:${pos(from).toFixed(2)}%;width:${(100 / total).toFixed(2)}%;`;
-        if (!b) return `<i class="wv-bar wv-none" style="${box}" title="${span}: нет данных"></i>`;
-        const d = b[0] - b[1];
-        if (!b[0] && !b[1]) return '';
-        const cls = Math.abs(d) < 0.5 ? 'wv-even' : d > 0 ? 'wv-home' : 'wv-away';
-        const h = cls === 'wv-even' ? '' : `height:${Math.max(5, Math.abs(d) / top * 50).toFixed(1)}%;`;
-        return `<i class="wv-bar ${cls}${i === p.bars.length - 1 && m.status !== 'HT' ? ' wv-live' : ''}" style="${box}${h}"
-            title="${span}: ${escapeHtml(m.home)} ${b[0]}, ${escapeHtml(m.away)} ${b[1]}"></i>`;
-    }).join('');
-    // добавленное время рисуем у конца тайма: 45+8 не должно попасть во второй тайм
-    const evs = (m.events || []).map(e => ({...e, at: Math.min(evMinute(e), end), x: Math.min(parseInt(e.minute, 10) || 0, end)}));
-    const marks = liveMarksHtml(m, evs, pos);
-    return `<div class="wv-box">
-        <div class="wv-team wv-h">${escapeHtml(m.home)}</div>
-        <div class="wv-plot">
-            <div class="wv-bars">${bars}<i class="wv-zero"></i></div>
-            <i class="wv-ht" style="left:${pos(45)}%;"></i>${end > 90 ? `<i class="wv-ht" style="left:${pos(90)}%;"></i>` : ''}
-            ${marks}
-        </div>
-        <div class="wv-team wv-a">${escapeHtml(m.away)}</div>
-        <div class="wv-scale"><span>0'</span><span style="left:${pos(45)}%;">45'</span>${end > 90 ? `<span style="left:${pos(90)}%;">90'</span>` : ''}<span>${end}'</span></div>
-    </div>`;
-}
-
-// ------------------------------------------------------------
-// объёмное поле: хозяева атакуют слева направо, гости — справа налево.
-// Положения мяча в данных нет: клин и мяч показывают, кто давил последние 10 минут и насколько сильно.
-// ------------------------------------------------------------
-const PITCH_W = 360, PITCH_H = 186;
-// точка поля (u — вдоль, v — от дальней бровки к ближней, 0..1; z — высота) -> экран
-function pitchXY(u, v, z = 0) {
-    const k = 1 / (1 + 0.36 * (1 - v)), f = (1 - k) / (1 - 1 / 1.36);
-    return [(PITCH_W / 2 + (u - 0.5) * 322 * k).toFixed(1), (164 - 126 * f - z * k).toFixed(1)];
-}
-const pitchPts = list => list.map(p => pitchXY(...p).join(',')).join(' ');
-
-let pitchBaseCache = '';
-function pitchBaseSvg() {
-    if (pitchBaseCache) return pitchBaseCache;
-    const poly = (list, attrs) => `<polygon points="${pitchPts(list)}" ${attrs}/>`;
-    const line = list => `<polyline points="${pitchPts(list)}"/>`;
-    const E = 0.05, sides = [u => u, u => 1 - u];
-    const [lx, ly] = pitchXY(-E, 1 + E), [rx] = pitchXY(1 + E, 1 + E);
-    let s = `<path d="M${lx} ${ly}H${rx}v5H${lx}z" fill="#2c6b27"/><path d="M${lx} ${+ly + 5}H${rx}v9H${lx}z" fill="#5a3d25"/>`;
-    s += poly([[-E, -E], [1 + E, -E], [1 + E, 1 + E], [-E, 1 + E]], 'fill="#3c8a31"');
-    for (let i = 0; i < 12; i += 2) s += poly([[i / 12, 0], [(i + 1) / 12, 0], [(i + 1) / 12, 1], [i / 12, 1]], 'fill="#4b9f3d"');
-    s += '<!--wedge--><g fill="none" stroke="#fff" stroke-width="1.4" stroke-linejoin="round" stroke-opacity=".92">';
-    s += line([[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]) + line([[0.5, 0], [0.5, 1]]);
-    s += line(Array.from({length: 37}, (_, t) => [0.5 + 0.087 * Math.cos(t / 18 * Math.PI), 0.5 + 0.135 * Math.sin(t / 18 * Math.PI)]));
-    sides.forEach(m => {
-        s += line([[m(0), 0.22], [m(0.157), 0.22], [m(0.157), 0.78], [m(0), 0.78]]);
-        s += line([[m(0), 0.37], [m(0.055), 0.37], [m(0.055), 0.63], [m(0), 0.63]]);
-        s += line(Array.from({length: 9}, (_, t) => [m(0.157 + 0.045 * Math.sin(t / 8 * Math.PI)), 0.5 - 0.11 * Math.cos(t / 8 * Math.PI)]));
-    });
-    s += '</g>';
-    // ворота: сетка (боковые, задняя, верх), затем штанги и перекладина
-    const H = 30, B = 23, D = -0.042, a = 0.4, b = 0.6;
-    sides.forEach(m => {
-        s += poly([[m(D), a, 0], [m(D), a, B], [m(D), b, B], [m(D), b, 0]], 'fill="#fff" fill-opacity=".14"');
-        s += poly([[m(0), a, H], [m(0), b, H], [m(D), b, B], [m(D), a, B]], 'fill="#fff" fill-opacity=".2"');
-        let net = '';
-        for (let i = 0; i <= 5; i++) {
-            const v = a + (b - a) * i / 5, z = i / 5;
-            net += line([[m(0), v, H], [m(D), v, B], [m(D), v, 0]]) + line([[m(D), a, B * z], [m(D), b, B * z]])
-                + line([[m(0), a, H * z], [m(D), a, B * z]]) + line([[m(0), b, H * z], [m(D), b, B * z]]);
-        }
-        s += `<g fill="none" stroke="#fff" stroke-width=".5" stroke-opacity=".55">${net}</g>`;
-        s += `<polyline points="${pitchPts([[m(0), a, 0], [m(0), a, H], [m(0), b, H], [m(0), b, 0]])}" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/>`;
-        [0, 1].forEach(v => {
-            const [x, y] = pitchXY(m(0), v).map(Number), k = v ? 1 : 0.75;
-            s += `<path d="M${x} ${y}v${-16 * k}" stroke="#fff" stroke-width="1.2"/><path d="M${x} ${y - 16 * k}l${9 * k} ${3 * k}l${-9 * k} ${4 * k}z" fill="#ff8a1f"/>`;
-        });
-    });
-    return (pitchBaseCache = s);
-}
-
-function livePitch3dHtml(m) {
-    const n = m.pressure.now, active = n && n.side !== 'even' && m.status !== 'HT';
-    // чем сильнее перевес, тем ближе клин к чужим воротам
-    const share = active ? Math.max(n.share, 1 - n.share) : 0.5;
-    const depth = active ? 0.54 + Math.min(1, (share - 0.55) / 0.45) * 0.24 : 0.5;
-    const home = active && n.side === 'home', x = u => home ? u : 1 - u;
-    let wedge = '';
-    if (active) {
-        const front = [[x(depth - 0.1), 0], [x(depth), 0.5], [x(depth - 0.1), 1]];
-        wedge = `<g class="p3-wedge ${home ? 'to-right' : 'to-left'}"><polygon points="${pitchPts([[x(0), 0], ...front, [x(0), 1]])}" fill="#fff" fill-opacity=".27"/>
-            <polyline points="${pitchPts(front)}" fill="none" stroke="var(--wv-${n.side})" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/></g>`;
-    }
-    const [bx, by] = pitchXY(active ? x(depth + 0.025) : 0.5, 0.5).map(Number);
-    const ball = `<ellipse cx="${bx}" cy="${by + 1}" rx="8" ry="2.8" fill="#000" fill-opacity=".38"/>
-        <g class="${active ? 'p3-ball' : ''}"><g transform="translate(${bx} ${by - 6})"><circle r="7.5" fill="#fff"/>
-        <path d="M0-3l2.900 2.100-1.100 3.400h-3.600l-1.100-3.400z" fill="#20242b"/>
-        <path d="M0-3v-4.300M2.900-.9l4.100-1.400M1.800 2.500l2.500 3.500M-1.800 2.500l-2.500 3.500M-2.900-.9l-4.100-1.400" stroke="#20242b" stroke-width="1"/>
-        <circle r="7.500" fill="none" stroke="#20242b" stroke-opacity=".35" stroke-width=".8"/></g></g>`;
-    const label = active ? `давит ${home ? m.home : m.away}` : 'равная игра';
-    return `<div class="p3-box"><svg viewBox="0 20 ${PITCH_W} ${PITCH_H - 20}" role="img" aria-label="Поле: ${escapeHtml(label)}">${pitchBaseSvg().replace('<!--wedge-->', () => wedge)}${ball}</svg></div>`;
-}
-
-let livePitchView = 'field';
-try { livePitchView = localStorage.getItem('qb_live_pitch') === 'wave' ? 'wave' : 'field'; } catch (e) {}
-function setLivePitchView(v) {
-    livePitchView = v === 'wave' ? 'wave' : 'field';
-    try { localStorage.setItem('qb_live_pitch', livePitchView); } catch (e) {}
-    renderLive();
-}
-
-// поле или волна + владение; переключатель общий для всех карточек
-function livePitchBlockHtml(m) {
-    if (!m.pressure) return '';
-    const n = m.pressure.now;
-    let title = 'Данных за 10 минут пока нет', sub = '';
-    if (m.status === 'HT') title = 'Перерыв';
-    else if (n && n.side === 'even') title = 'Равная игра';
-    else if (n) {
-        title = `<span class="${n.side === 'home' ? 'wv-h' : 'wv-a'}">Давит ${escapeHtml(n.side === 'home' ? m.home : m.away)}</span>`;
-        const what = [n.shots ? `удары ${n.shots}` : '', n.corners ? `угловые ${n.corners}` : ''].filter(Boolean).join(', ');
-        sub = what ? `10 минут: ${what}` : '';
-    }
-    const st = m.stats || {}, ph = Number((st.home || {}).possession), pa = Number((st.away || {}).possession);
-    const poss = ph + pa > 0 ? `<div class="wv-poss"><div class="wv-h"><b>${ph}%</b><span class="wv-team">${escapeHtml(m.home)}</span></div><span>Владение</span><div class="wv-a"><span class="wv-team">${escapeHtml(m.away)}</span><b>${pa}%</b></div></div>
-        <div class="wv-poss-bar"><i style="width:${ph / (ph + pa) * 100}%;"></i><i></i></div>` : '';
-    const btn = (v, name) => `<button type="button" class="${livePitchView === v ? 'on' : ''}" aria-pressed="${livePitchView === v}" onclick="setLivePitchView('${v}')">${name}</button>`;
-    return `<div class="live-wave">
-        <div class="wv-head"><div class="wv-now"><b>${title}</b>${sub ? `<div>${sub}</div>` : ''}</div>
-            <div class="wv-switch">${btn('field', 'Поле')}${btn('wave', 'Волна')}</div></div>
-        ${livePitchView === 'wave' ? liveWaveHtml(m) : livePitch3dHtml(m)}
-        ${poss}
-        ${livePitchView === 'wave' ? '' : liveTimelineHtml(m)}
+    if (!p || m.status === 'HT') return '';
+    const title = p.side === 'home' ? `<span class="pr-h">Давит ${escapeHtml(m.home)}</span>`
+        : p.side === 'away' ? `<span class="pr-a">Давит ${escapeHtml(m.away)}</span>`
+        : p.side === 'quiet' ? 'Игра затихла' : 'Играют на равных';
+    const rows = [['shots', 'Удары'], ['on_target', 'В створ'], ['corners', 'Угловые']].map(([k, name]) =>
+        `<div class="pr-row"><b class="pr-h">${Number(p[k][0])}</b><span>${name}</span><b class="pr-a">${Number(p[k][1])}</b></div>`).join('');
+    const share = Math.max(6, Math.min(94, p.share * 100));
+    return `<div class="live-pressure">
+        <div class="pr-title">${title}</div>
+        <div class="pr-sub">последние 10 минут</div>
+        <div class="pr-names"><span class="pr-h">${escapeHtml(m.home)}</span><span class="pr-a">${escapeHtml(m.away)}</span></div>
+        <div class="pr-bar"><i style="width:${share}%;"></i><i></i></div>
+        ${rows}
     </div>`;
 }

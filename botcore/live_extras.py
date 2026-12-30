@@ -10,7 +10,7 @@
 4. Линия Pinnacle до матча (botcore/line_watch) — для графика, если старых снимков нет.
 5. Сигнал 85' (botcore/late85) — метка на карточке.
 6. «Вероятные исходы» в лайве (botcore/live_probable) — из последнего прохода задачи, без запросов к API.
-7. «Волна давления» по пятиминуткам (botcore/pressure) — из накопленных снимков статистики.
+7. «Кто давит» за последние 10 минут (botcore/pressure) — из накопленных снимков статистики.
 
 Все ошибки здесь глушатся: карточка без дополнений лучше, чем пустой экран Live.
 """
@@ -306,9 +306,9 @@ def enrich_live(items, request=None, fetch_details=True):
         if m.get('is_live') and fid:
             try:
                 from botcore import pressure
-                w = pressure.wave(fid)
+                w = pressure.recent(fid)
             except Exception as e:
-                logger.debug(f"live wave {fid}: {e}")
+                logger.debug(f"live pressure {fid}: {e}")
                 w = None
             if w:
                 m['pressure'] = w

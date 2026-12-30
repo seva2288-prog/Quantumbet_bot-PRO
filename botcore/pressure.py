@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Кто давит в лайв-матче: объёмное поле (последние 10 минут) и «волна» по пятиминуткам.
+«Кто давит» в лайв-карточке: удары, удары в створ и угловые за последние 10 минут.
 
-API-Football отдаёт удары и угловые только суммой с начала матча, поэтому бот сам копит снимки:
+API-Football отдаёт статистику только суммой с начала матча, поэтому бот сам копит снимки:
 задача pressure_job раз в PRESSURE_MINUTES минут берёт статистику всех идущих матчей, плюс снимок
 добавляется каждый раз, когда статистику матча и так запросила открытая вкладка «Лайв» (observe).
-Разница соседних снимков делится поровну на минуты между ними и складывается в пятиминутки.
+Разница соседних снимков делится поровну на минуты между ними.
 
-Давление команды = удары + удары в створ (ещё раз) + угловые.
-Если между снимками больше MAX_GAP минут (бот перезапускался, матч подхвачен не с начала),
-эти пятиминутки отдаются как None: данных нет, а не «никто не давил».
+Давит та команда, у которой сумма этих трёх чисел заметно больше. Если между снимками больше MAX_GAP минут
+(бот перезапускался, матч подхвачен не с начала), блока на карточке нет, пока не накопятся 10 минут.
 """
 import json
 import os
@@ -18,8 +17,7 @@ from threading import Lock
 
 from botcore.common import DATA_DIR, logger
 
-STEP = 5
-MAX_GAP = 9                 # минут матча между снимками, которые ещё можно разнести по пятиминуткам
+MAX_GAP = 9                 # минут матча между снимками, которые ещё можно разнести по минутам
 KEEP_SECONDS = 12 * 3600
 RECENT = 10                 # «сейчас» — последние столько минут
 KEYS = ('Total Shots', 'Shots on Goal', 'Corner Kicks')
@@ -79,7 +77,7 @@ def observe(fx, now_ts=None):
     tot = _totals(fx)
     if tot is None:
         return False
-    minute = max(1, min(int(st['elapsed']), end))      # добавленное время относим к последней пятиминутке тайма
+    minute = max(1, min(int(st['elapsed']), end))      # добавленное время относим к последней минуте тайма
     with _lock:
         rec = _load().setdefault(str(info['id']), {'pts': []})
         pts = rec['pts']
@@ -109,35 +107,24 @@ def _by_minute(pts):
     return out
 
 
-def _force(d):
-    return d[0] + d[1] + d[2], d[3] + d[4] + d[5]
-
-
-def wave(fid):
-    """-> {'step', 'bars': [[хозяева, гости] | None, ...], 'now': {'side', 'share', 'shots', 'corners'} | None};
-    None — меньше двух пятиминуток с данными, рисовать нечего."""
+def recent(fid):
+    """Последние RECENT минут: -> {'side': 'home'|'away'|'even'|'quiet', 'share': доля хозяев 0..1,
+    'shots'|'on_target'|'corners': [хозяева, гости]}; None — за эти минуты есть не все данные."""
     with _lock:
         pts = [list(p) for p in (_load().get(str(fid)) or {}).get('pts') or []]
-    if not pts:
+    last = _by_minute(pts)[-RECENT:] if pts else []
+    if len(last) < RECENT or not all(last):
         return None
-    mins = _by_minute(pts)
-    bars = []
-    for i in range(0, len(mins), STEP):
-        part = mins[i:i + STEP]
-        known = [_force(d) for d in part if d]
-        bars.append([round(sum(k[s] for k in known), 1) for s in (0, 1)] if len(known) * 2 >= len(part) else None)
-    if sum(b is not None for b in bars) < 2:
-        return None
-    now, last = None, mins[-RECENT:]
-    if len(last) == RECENT and all(last):
-        s = [sum(d[i] for d in last) for i in range(6)]
-        h, a = _force(s)
-        side = 'home' if h >= a * 1.3 and h - a >= 1.5 else 'away' if a >= h * 1.3 and a - h >= 1.5 else 'even'
-        now = {'side': side, 'share': round(h / (h + a), 2) if h + a else 0.5}
-        if side != 'even':
-            k = 0 if side == 'home' else 3
-            now.update(shots=round(s[k]), corners=round(s[k + 2]))
-    return {'step': STEP, 'bars': bars, 'now': now}
+    s = [round(sum(d[i] for d in last)) for i in range(6)]
+    h, a = sum(s[:3]), sum(s[3:])
+    if h + a < 2:
+        side = 'quiet'
+    elif abs(h - a) >= 2 and max(h, a) >= 1.3 * min(h, a):
+        side = 'home' if h > a else 'away'
+    else:
+        side = 'even'
+    return {'side': side, 'share': round(h / (h + a), 2) if h + a else 0.5,
+            'shots': [s[0], s[3]], 'on_target': [s[1], s[4]], 'corners': [s[2], s[5]]}
 
 
 def _save(now_ts):
@@ -171,5 +158,5 @@ def pressure_job(request=None, now_ts=None):
             n += observe(f, now_ts)
     _save(now_ts)
     if ids:
-        logger.info(f"🌊 Волна давления: {n} из {len(ids)} идущих матчей со статистикой")
+        logger.info(f"🌊 Кто давит: {n} из {len(ids)} идущих матчей со статистикой")
     return n
