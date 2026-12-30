@@ -369,6 +369,14 @@ def schedule_app_extras():
             id='live_probable', replace_existing=True, max_instances=1,
             misfire_grace_time=60, coalesce=True
         )
+    if getattr(Config, 'PRESSURE_ENABLED', True):
+        from botcore import pressure
+        scheduler.add_job(
+            func=safe_job(pressure.pressure_job, "pressure"),
+            trigger='interval', minutes=max(1, int(getattr(Config, 'PRESSURE_MINUTES', 2))),
+            id='pressure', replace_existing=True, max_instances=1,
+            misfire_grace_time=60, coalesce=True
+        )
     scheduler.start()
     logger.info("📉 Линия Pinnacle, «Мои ставки» и лайв-исходы: задачи запущены")
 

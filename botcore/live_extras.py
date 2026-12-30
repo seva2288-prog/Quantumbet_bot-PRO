@@ -10,6 +10,7 @@
 4. Линия Pinnacle до матча (botcore/line_watch) — для графика, если старых снимков нет.
 5. Сигнал 85' (botcore/late85) — метка на карточке.
 6. «Вероятные исходы» в лайве (botcore/live_probable) — из последнего прохода задачи, без запросов к API.
+7. «Волна давления» по пятиминуткам (botcore/pressure) — из накопленных снимков статистики.
 
 Все ошибки здесь глушатся: карточка без дополнений лучше, чем пустой экран Live.
 """
@@ -149,6 +150,14 @@ def parse_details(fx):
     return {'stats': stats if len(stats) == 2 else None, 'events': events}
 
 
+def _observe(fx):
+    try:
+        from botcore import pressure
+        pressure.observe(fx)
+    except Exception as e:
+        logger.debug(f"live pressure: {e}")
+
+
 def live_details(fid, request=None, now=None, ttl=LIVE_DETAILS_TTL):
     now = now if now is not None else time.time()
     hit = _details_cache.get(fid)
@@ -160,6 +169,8 @@ def live_details(fid, request=None, now=None, ttl=LIVE_DETAILS_TTL):
     data = request('/fixtures', {'id': fid}) or {}
     resp = data.get('response') or []
     out = parse_details(resp[0]) if resp else None
+    if resp:
+        _observe(resp[0])
     _details_cache[fid] = (now, out)
     if len(_details_cache) > 300:
         for k in sorted(_details_cache, key=lambda k: _details_cache[k][0])[:100]:
@@ -172,6 +183,7 @@ def prime_details(fixtures, now=None):
     now = now if now is not None else time.time()
     for f in fixtures or []:
         _details_cache[(f.get('fixture') or {}).get('id')] = (now, parse_details(f))
+        _observe(f)
 
 
 # ------------------------------------------------------------
@@ -291,4 +303,13 @@ def enrich_live(items, request=None, fetch_details=True):
             if d:
                 m['stats'] = d['stats']
                 m['events'] = d['events']
+        if m.get('is_live') and fid:
+            try:
+                from botcore import pressure
+                w = pressure.wave(fid)
+            except Exception as e:
+                logger.debug(f"live wave {fid}: {e}")
+                w = None
+            if w:
+                m['pressure'] = w
     return items

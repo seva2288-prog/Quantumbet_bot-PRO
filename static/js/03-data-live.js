@@ -623,7 +623,7 @@ function renderLiveCard(m) {
                 <span class="live-score">${escapeHtml(m.score)}</span>
                 ${minuteStr}
             </div>
-            ${typeof liveTimelineHtml === 'function' ? liveTimelineHtml(m) : `
+            ${typeof liveTimelineHtml === 'function' ? (m.pressure ? '' : liveTimelineHtml(m)) : `
             <div style="margin-top: 8px; display: flex; align-items: center; gap: 8px;">
                 <div style="flex: 1; height: 4px; background: rgba(255,255,255,0.1); border-radius: 999px; overflow: hidden;">
                     <div style="height: 100%; width: ${matchProgress}%; background: linear-gradient(90deg, var(--red-400), var(--red-500)); border-radius: 999px; transition: width 0.5s ease;"></div>
@@ -658,6 +658,7 @@ function renderLiveCard(m) {
                     ${!isFinal && typeof iptvWatchBtnHtml === 'function' ? iptvWatchBtnHtml(m) : ''}
                 </div>
             </div>
+            ${isLive && typeof livePitchBlockHtml === 'function' ? livePitchBlockHtml(m) : ''}
             ${m.other ? otherLiveOddsHtml(m) : `<div class="bet-stats" style="margin-top:10px;">
                 <div class="bet-stat">
                     <span class="stat-label">Ставка</span>
@@ -767,8 +768,8 @@ function liveStatsHtml(st, home, away, fid) {
             <div>
                 <div style="text-align:center;font-size:9px;color:var(--text-tertiary);">${name}</div>
                 <div style="display:flex;height:4px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,0.08);">
-                    <div style="width:${h / tot * 100}%;background:var(--emerald-400);"></div>
-                    <div style="width:${a / tot * 100}%;background:#60a5fa;"></div>
+                    <div style="width:${h / tot * 100}%;background:var(--wv-home);"></div>
+                    <div style="width:${a / tot * 100}%;background:var(--wv-away);"></div>
                 </div>
             </div>
             <b style="text-align:right;">${av}</b></div>`;

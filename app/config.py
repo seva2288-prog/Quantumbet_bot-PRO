@@ -98,6 +98,10 @@ class Config:
     LIVE_PROBABLE_MAX_EDGE = float(os.getenv("LIVE_PROBABLE_MAX_EDGE", "15"))
     LIVE_PROBABLE_MAX_GAP = float(os.getenv("LIVE_PROBABLE_MAX_GAP", "12"))
     LIVE_PROBABLE_LAST_MINUTE = int(os.getenv("LIVE_PROBABLE_LAST_MINUTE", "85"))
+
+    # «Волна давления» в лайв-карточке: снимки ударов и угловых всех идущих матчей (botcore/pressure.py)
+    PRESSURE_ENABLED = os.getenv("PRESSURE_ENABLED", "true").lower() in ("1", "true", "yes")
+    PRESSURE_MINUTES = int(os.getenv("PRESSURE_MINUTES", "2"))
     # Отдельный счёт сигналов на 71–85' (одна ставка на матч, до 150 матчей без денег)
     LIVE71_PAPER_ENABLED = os.getenv("LIVE71_PAPER_ENABLED", "true").lower() in ("1", "true", "yes")
     # Бумага «Камбэк фаворита»: хозяин-фаворит (≥ HT2_FAV_MIN% до матча) проигрывает 2 мяча в перерыве -> П1
