@@ -250,3 +250,18 @@ def test_live71_job_counts_only_new_signals():
     rep = lp.live71_report(now_ts=1400)
     assert (rep['n'], rep['hits'], rep['roi']) == (1, 0, -100.0)          # старый сигнал не в счёте
     assert "1/150" in lp.live71_report_lines(now_ts=1400)[0]
+
+
+def test_live71_other_leagues_counted_separately():
+    ok = {'open': True, 'score': [1, 0], 'updated': 970}
+    main, exp = ({'home': 'A', 'away': 'B', 'ts': 1000, 'picks': {}, **x} for x in ({}, {'exp': 'exp_new'}))
+    assert lp.live71_check(main, _best(), '2H', 74, 1, 0, ok, 1000)
+    assert lp.live71_check(exp, _best(), '2H', 74, 1, 0, ok, 1000)
+    lp.settle_record(main, [1, 0])
+    lp.settle_record(exp, [3, 0])
+    lp._save({'1': main, '2': exp})
+    assert [lp.live71_report(now_ts=1100, exp=e)['hits'] for e in (False, True)] == [1, 0]
+    assert [x.split(':')[0] for x in lp.live71_report_lines(now_ts=1100)] == \
+        ["Ставки на 71–85'", "Ставки на 71–85', другие лиги"]
+    from botcore import strategy_auto
+    assert [r['profit'] for k in ('live71', 'live71_exp') for r in strategy_auto.rows_for(k)] == [0.5, -1.0]

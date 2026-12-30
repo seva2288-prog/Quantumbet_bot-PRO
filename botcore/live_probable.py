@@ -415,7 +415,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
         l71 = False
         key = experiment.rec_group(rec) + '_live' if rec.get('exp') else 'live_probable'
         try:
-            l71 = not rec.get('exp') and live71_check(rec, b, st.get('short'), st.get('elapsed'), hg, ag, feed.get(fid), now_ts)
+            l71 = live71_check(rec, b, st.get('short'), st.get('elapsed'), hg, ag, feed.get(fid), now_ts)
             new_picks += int(l71)
         except Exception as e:
             logger.warning(f"live71 {fid}: {e}")
@@ -427,7 +427,7 @@ def live_probable_job(request=None, parse_live=None, pre_fetch=None, now_ts=None
             new_picks += 1
             logger.info(f"🎲 Лайв-исход (бумага): {rec['home']}–{rec['away']} {hg}:{ag} {st.get('elapsed')}' "
                         f"{b['label']} @ {b['odds']} p={b['prob']}% перевес {b['edge']}%")
-            if not (l71 and strategy_auto.mode('live71') == 'real'):      # об этом матче уже написали
+            if not (l71 and strategy_auto.mode(live71_key(rec)) == 'real'):      # об этом матче уже написали
                 strategy_auto.push(key, f"{rec['home']} – {rec['away']} {hg}:{ag} ({st.get('elapsed')}')\n"
                                         f"{b['label']} @ {b['odds']}, вероятность {b['prob']}%, "
                                         f"перевес +{b['edge']}%")
@@ -542,6 +542,7 @@ def paper_report(days=30, now_ts=None, exp=None):
 # Решение на 150 матчах принимает strategy_auto (ROI ≥ +3% и t ≥ 2.5) — тогда включаются сообщения в Telegram.
 LIVE71_TARGET = 150
 LIVE71_FROM, LIVE71_TO = 71, 85
+# Экспериментальные лиги (botcore/experiment.py) — такой же, но отдельный счёт live71_exp.
 LIVE71_BEFORE = {'n': 55, 'hit_rate': 87.3, 'expected': 71.1, 'roi': 31.2}
 
 
@@ -558,12 +559,18 @@ def feed_state(item):
             'score': [int(hg), int(ag)] if hg is not None and ag is not None else None, 'updated': upd}
 
 
+def live71_key(rec):
+    """Стратегия счёта «71–85'» для матча: обычные лиги или экспериментальные."""
+    return 'live71_exp' if rec.get('exp') else 'live71'
+
+
 def live71_check(rec, best, period, elapsed, hg, ag, feed, now_ts):
     """Записать первый сигнал матча на 71–85'. -> True, если записан."""
     from botcore import strategy_auto
+    key = live71_key(rec)
     minute = int(elapsed or 0)
     if not best or rec.get('l71') or period != '2H' or not LIVE71_FROM <= minute <= LIVE71_TO \
-            or not getattr(Config, 'LIVE71_PAPER_ENABLED', True) or strategy_auto.mode('live71') == 'off':
+            or not getattr(Config, 'LIVE71_PAPER_ENABLED', True) or strategy_auto.mode(key) == 'off':
         return False
     # исход, который бот нашёл ещё до 71-й минуты, в исходную выборку не попадал: новым не считаем
     old = (rec.get('picks') or {}).get(best['label'])
@@ -580,17 +587,17 @@ def live71_check(rec, best, period, elapsed, hg, ag, feed, now_ts):
                   'odds_age': max(0, int(now_ts) - upd) if upd else None, 'result': None}
     logger.info(f"⏱ 71–85' (бумага): {rec.get('home')}–{rec.get('away')} {hg}:{ag} {minute}' "
                 f"{best['label']} @ {best['odds']} p={best['prob']}%")
-    strategy_auto.push('live71', f"{rec.get('home')} – {rec.get('away')} {hg}:{ag} ({minute}')\n"
-                                 f"{best['label']}, брать от {take_from:.2f} (сейчас {best['odds']})")
+    strategy_auto.push(key, f"{rec.get('home')} – {rec.get('away')} {hg}:{ag} ({minute}')\n"
+                            f"{best['label']}, брать от {take_from:.2f} (сейчас {best['odds']})")
     return True
 
 
-def live71_report(days=365, now_ts=None):
-    """Счёт «71–85'»: только новые матчи, по одной ставке на матч."""
+def live71_report(days=365, now_ts=None, exp=False):
+    """Счёт «71–85'»: только новые матчи, по одной ставке на матч. exp=True — экспериментальные лиги."""
     now_ts = now_ts if now_ts is not None else time.time()
     since = now_ts - days * 86400
     rows = [{'fixture_id': fid, 'home': r.get('home'), 'away': r.get('away'), 'void': r.get('ft') == 'void', **r['l71']}
-            for fid, r in _load().items() if r.get('l71') and r['l71'].get('ts', 0) >= since]
+            for fid, r in _load().items() if r.get('l71') and bool(r.get('exp')) == exp and r['l71'].get('ts', 0) >= since]
     done = [r for r in rows if r.get('result') in ('won', 'lost')]
     n = len(done)
     hits = sum(1 for r in done if r['result'] == 'won')
@@ -605,21 +612,24 @@ def live71_report(days=365, now_ts=None):
         'avg_odds': round(sum(r['odds'] for r in done) / n, 2) if n else None,
         'profit': round(pnl, 2), 'roi': round(pnl / n * 100, 1) if n else None,
         'odds_age_median': ages[len(ages) // 2] if ages else None,
-        'before': LIVE71_BEFORE, 'target': LIVE71_TARGET, 'recent': rows[:30],
+        'before': None if exp else LIVE71_BEFORE, 'target': LIVE71_TARGET, 'recent': rows[:30],
     }
 
 
 def live71_report_lines(now_ts=None):
-    r = live71_report(now_ts=now_ts)
-    if not r['n'] and not r['pending']:
-        return []
-    line = f"Ставки на 71–85': {r['n']}/{r['target']}"
-    if r['n']:
-        line += (f", прошло {r['hit_rate']}% (для нуля нужно {r['breakeven']}%), "
-                 f"ROI {r['roi']:+.1f}%, средний кэф {r['avg_odds']}")
-    if r['pending']:
-        line += f", ждут итога {r['pending']}"
-    return [line]
+    lines = []
+    for exp, name in ((False, "Ставки на 71–85'"), (True, "Ставки на 71–85', другие лиги")):
+        r = live71_report(now_ts=now_ts, exp=exp)
+        if not r['n'] and not r['pending']:
+            continue
+        line = f"{name}: {r['n']}/{r['target']}"
+        if r['n']:
+            line += (f", прошло {r['hit_rate']}% (для нуля нужно {r['breakeven']}%), "
+                     f"ROI {r['roi']:+.1f}%, средний кэф {r['avg_odds']}")
+        if r['pending']:
+            line += f", ждут итога {r['pending']}"
+        lines.append(line)
+    return lines
 
 
 # ------------------------------------------------------------
