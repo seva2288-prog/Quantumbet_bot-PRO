@@ -67,6 +67,8 @@ STRATEGIES = {
     'cards_inv': {'name': 'Карточки, инверсия', 'journal': 'cards', 'target': 200},
     'live_probable': {'name': 'Вероятные исходы в лайве', 'journal': 'live', 'metric': 'roi', 'target': 100},
     'live71': {'name': "Лайв, ставки на 71–85'", 'journal': 'live71', 'metric': 'roi', 'target': 150},
+    'live71_exp': {'name': "Лайв, ставки на 71–85', другие лиги", 'journal': 'live71', 'metric': 'roi',
+                   'target': 150},
     'ht2': {'name': 'Камбэк фаворита (перерыв)', 'journal': 'ht2', 'metric': 'roi', 'target': 50},
     'var_over': {'name': 'Отмена гола → ТБ 1-го тайма', 'journal': 'var', 'metric': 'roi', 'target': 100},
     'var_under': {'name': 'Отмена гола → ТМ 1-го тайма', 'journal': 'var', 'metric': 'roi', 'target': 100},
@@ -304,7 +306,7 @@ def _journal_rows(key, since):
         from botcore import live_probable
         for fid, r in live_probable._load().items():
             p = r.get('l71')
-            if p:
+            if p and live_probable.live71_key(r) == key:
                 add(fid, _ts_iso(p.get('ts') or 0), p.get('odds'), _won(p.get('result')))
     elif kind == 'ht2':
         from botcore import live_probable

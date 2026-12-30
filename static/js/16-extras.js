@@ -498,15 +498,20 @@ async function loadPaperHt2() {
 }
 
 async function loadPaperLive71() {
-    const box = document.getElementById('paperLive71');
-    if (!box) return;
+    const box = document.getElementById('paperLive71'), other = document.getElementById('paperLive71Other');
+    if (!box || !other) return;
     const d = await apiJson('/api/live_probable/live71?t=' + Date.now());
-    if (d.status !== 'ok') { box.innerHTML = `<div style="font-size:11px;">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    if (d.status !== 'ok') { box.innerHTML = other.innerHTML = `<div style="font-size:11px;">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
+    renderLive71(box, d, `Прежние ${d.before.n} сигналов (доходность ${fmtSigned(d.before.roi)}) сюда не входят.`);
+    renderLive71(other, d.other, 'Вторая лига Алжира и новые лиги из эксперимента, счёт отдельный от основных лиг.');
+}
+
+function renderLive71(box, d, note) {
     const pct = v => v == null ? '—' : v + '%';
     const recent = (d.recent || []).slice(0, 10).map(r => `<div class="bm-row">
         <span>${escapeHtml(r.home || '')} – ${escapeHtml(r.away || '')} · ${escapeHtml(String(r.minute))}' ${escapeHtml((r.score || []).join(':'))} · ${escapeHtml(r.label)} @ ${fmtOdds(r.odds)}</span>
         <span>${r.result === 'won' ? '✅' : r.result === 'lost' ? '❌' : r.void ? '↩️' : '⏳'}</span></div>`).join('');
-    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">Без денег: первый сигнал матча на 71–85-й минуте, одна ставка на матч. После ${d.target} ставок бот сам проверит итог. Если плюс не случайный, начнёт присылать такие ставки в Telegram. Прежние ${d.before.n} сигналов (доходность ${fmtSigned(d.before.roi)}) сюда не входят.</div>
+    box.innerHTML = `<div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">Без денег: первый сигнал матча на 71–85-й минуте, одна ставка на матч. После ${d.target} ставок бот сам проверит итог. Если плюс не случайный, начнёт присылать такие ставки в Telegram. ${note}</div>
         <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
             <div style="height:100%;width:${Math.min(100, Math.round(d.n / d.target * 100))}%;background:var(--emerald-400);"></div></div>
         <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${d.n} из ${d.target} ставок · ждут итога ${d.pending}</div>
