@@ -113,6 +113,16 @@ def test_totals_are_tagged_by_their_own_rule():
     assert [(s['name'], s['n']) for s in vf.summary(NOW + timedelta(days=1))] == [('Тотал: сильные', 1), ('Тотал: слабые', 1)]
 
 
+def test_handicap_follows_win_signs_of_its_team():
+    vf.refresh(NOW, fetch)
+    for fid, sel in ((1, 'Ф1 -0.75'), (2, 'Ф2 +0.75'), (3, 'ТБ 2.75')):
+        m = match(fid, src='paper_asian_ah' if sel[0] == 'Ф' else 'paper_asian_tot')
+        m['best_bet'].update(type='asian', label=sel)
+        assert clv_tracker.record_pick(m, now=NOW)
+    assert [(s['name'], s['n']) for s in vf.summary(NOW + timedelta(days=1))] == [
+        ('Фора: сильные, бумага', 1), ('Фора: слабые, бумага', 1)]
+
+
 def test_file_of_old_format_is_downloaded_again(tmp_path):
     (tmp_path / 'vf.json').write_text('{"at": "2026-12-19", "rows": {"2627_E0": [["2026-12-01", "A", "B", 0.1, 1.0]]}}')
     assert vf.states() == {} and not vf._load()

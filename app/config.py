@@ -159,7 +159,7 @@ class Config:
     FAV_OVER_ENABLED = os.getenv("FAV_OVER_ENABLED", "true").lower() in ("1", "true", "yes")
     FAV_OVER_MIN_TOTAL = float(os.getenv("FAV_OVER_MIN_TOTAL", "0.095"))
     FAV_OVER_MIN_SUP = float(os.getenv("FAV_OVER_MIN_SUP", "0.125"))
-    # Пометка ставок на победу и тотал 2.5 «сильная» / «слабая» (botcore/value_filter.py)
+    # Пометка ставок на победу, фору и тотал 2.5 «сильная» / «слабая» (botcore/value_filter.py)
     VALUE_FILTER_ENABLED = os.getenv("VALUE_FILTER_ENABLED", "true").lower() in ("1", "true", "yes")
     # Слабые победы не ставим, а пишем на бумагу (paper_weak_win): видно, помогает ли пропуск
     WEAK_WIN_SKIP_ENABLED = os.getenv("WEAK_WIN_SKIP_ENABLED", "true").lower() in ("1", "true", "yes")

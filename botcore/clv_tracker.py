@@ -201,10 +201,11 @@ def record_pick(match, source=None, best_bet=None, now=None):
     except Exception as e:
         logger.error(f"clv record_pick: {e}")
         return False
-    if added and sel in ('П1', 'П2', 'ТБ 2.5', 'ТМ 2.5'):
+    if added:
         try:
             from botcore import value_filter
-            value_filter.tag_picks()
+            if value_filter.market_of(sel):
+                value_filter.tag_picks()
         except Exception as e:
             logger.error(f"value_filter tag: {e}")
     return added
