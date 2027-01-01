@@ -282,9 +282,11 @@ async function loadMyBetsPage() {
 function onMbFixtureChange() {
     const manual = !document.getElementById('mbFixture').value;
     document.getElementById('mbManual').style.display = manual ? 'grid' : 'none';
+    renderLimitLine('page');
 }
 
 async function addMyBet() {
+    if (!(await limitAllows('page'))) return;
     const fid = document.getElementById('mbFixture').value;
     const f = mbFixtures.find(x => String(x.fixture_id) === fid);
     const custom = document.getElementById('mbCustomSel').value.trim();
@@ -331,6 +333,7 @@ function confirmInline(key) {
 async function loadMyBets() {
     const totals = document.getElementById('mbTotals');
     const list = document.getElementById('mbList');
+    loadLimitCard();
     const d = await apiJson('/api/my_bets?t=' + Date.now());
     if (d.status !== 'ok') { list.innerHTML = `<div class="card">${escapeHtml(d.error || 'Ошибка')}</div>`; return; }
     const s = d.summary || {};
@@ -598,6 +601,7 @@ function openQuickBet(ctx) {
     document.getElementById('qbBook').value = qbCtx.bookmaker && qbCtx.bookmaker !== '—' ? qbCtx.bookmaker : '';
     renderQbSelections();
     qbRecalcStake(true);
+    refreshLimitLine('quick');
     document.getElementById('quickBetModal').classList.add('active');
     if (typeof haptic === 'function') haptic(8);
 }
@@ -636,9 +640,11 @@ function qbRecalcStake(initial) {
         inp.value = localStorage.getItem(QB_STAKE_KEY) || '';
         hint.textContent = qbCtx && qbCtx.prob ? 'По Келли перевеса нет: сумма как в прошлый раз' : 'Сумма как в прошлый раз';
     }
+    renderLimitLine('quick');
 }
 
 async function saveQuickBet() {
+    if (!(await limitAllows('quick'))) return;
     const custom = document.getElementById('qbCustomSel').value.trim();
     const stake = document.getElementById('qbStake').value;
     const body = {
