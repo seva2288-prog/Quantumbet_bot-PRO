@@ -59,10 +59,10 @@
 body .bottom-nav,
 body.own-ui .bottom-nav {
     position: fixed !important;
-    left: 12px !important; right: 12px !important;
+    left: max(12px, calc(50vw - 280px)) !important; right: auto !important;
     bottom: calc(10px + env(safe-area-inset-bottom)) !important;
     transform: none !important;
-    width: auto !important; max-width: 560px !important; margin: 0 auto !important;
+    width: min(560px, calc(100vw - 24px)) !important; max-width: none !important; margin: 0 !important;
     display: flex; align-items: stretch; justify-content: space-between; gap: 2px;
     padding: 6px !important;
     border-radius: 34px !important;
@@ -111,6 +111,26 @@ body .bottom-nav .nav-item .nav-badge { top: 4px; right: calc(50% - 22px); }
     box-shadow: none !important;
 }
 [data-theme="light"] body .bottom-nav .nav-item.active .label { color: #059669 !important; }
+
+/* Свёрнутая навигация (прокрутка вниз): остаётся кружок с домиком слева */
+body .bottom-nav.collapsed,
+body.own-ui .bottom-nav.collapsed {
+    width: 58px !important; gap: 0; padding: 4px !important;
+    cursor: pointer;
+}
+body .bottom-nav .nav-item { overflow: hidden; }
+body .bottom-nav .nav-item .label { max-height: 16px; }
+body .bottom-nav.collapsed .nav-item,
+body.own-ui .bottom-nav.collapsed .nav-item { min-height: 48px; gap: 0; padding: 0 !important; }
+body .bottom-nav.collapsed .nav-item:not([data-page="dashboard"]) {
+    flex-grow: 0; opacity: 0; visibility: hidden;
+}
+body .bottom-nav.collapsed .nav-item[data-page="dashboard"] .label { max-height: 0; opacity: 0; }
+body .bottom-nav.collapsed .nav-item.active,
+body.own-ui .bottom-nav.collapsed .nav-item.active,
+[data-theme="light"] body .bottom-nav.collapsed .nav-item.active {
+    background: transparent !important; box-shadow: none !important;
+}
 
 /* Экран загрузки: иконка-спираль из ярлыка, логотип чуть выше центра, читаемые подписи */
 #loadingScreen .loading-logo { margin-top: -10vh; }

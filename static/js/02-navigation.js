@@ -2,6 +2,7 @@
 // ============================================================
 function switchPage(page) {
     if (page === currentPage) return;
+    expandBottomNav();
     previousPage = currentPage;
 
     document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
@@ -69,6 +70,7 @@ function switchPage(page) {
 }
 
 function openSettings() {
+    expandBottomNav();
     previousPage = currentPage;
     document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
     const navItems = document.querySelectorAll('.nav-item');
@@ -93,6 +95,46 @@ function openSettings() {
 function closeSettings() {
     switchPage(previousPage || 'dashboard');
 }
+
+// ============================================================
+// НИЖНЯЯ НАВИГАЦИЯ: прокрутка вниз сворачивает её в кружок с домиком,
+// нажатие на кружок (или возврат к началу страницы) раскрывает обратно
+// ============================================================
+function expandBottomNav() {
+    const nav = document.querySelector('.bottom-nav');
+    if (nav) nav.classList.remove('collapsed');
+}
+
+(function initBottomNavCollapse() {
+    const nav = document.querySelector('.bottom-nav');
+    if (!nav) return;
+    const TOP_ZONE = 40;      // у самого верха навигация всегда раскрыта
+    const DOWN_STEP = 24;     // сколько px вниз нужно прокрутить, чтобы свернуть
+    let anchor = 0;           // верхняя точка, от которой считаем прокрутку вниз
+
+    window.addEventListener('scroll', () => {
+        const y = Math.max(0, window.scrollY);   // на iOS при «резинке» бывает меньше нуля
+        if (y <= TOP_ZONE) {
+            anchor = y;
+            expandBottomNav();
+        } else if (y < anchor || nav.classList.contains('collapsed')) {
+            anchor = y;
+        } else if (y - anchor > DOWN_STEP) {
+            anchor = y;
+            nav.classList.add('collapsed');
+        }
+    }, { passive: true });
+
+    // Свёрнутый кружок только раскрывает навигацию и не переключает вкладку
+    nav.addEventListener('click', (e) => {
+        if (!nav.classList.contains('collapsed')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        anchor = Math.max(0, window.scrollY);
+        expandBottomNav();
+        haptic(6);
+    }, true);
+})();
 
 // ============================================================
 // BOTTOM SHEET
