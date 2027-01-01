@@ -385,7 +385,7 @@ async function loadPaperPage() {
             <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:8px;">${escapeHtml(s.rule)} ${escapeHtml(s.backtest)}</div>
             <div style="height:8px;border-radius:999px;background:var(--border-color);overflow:hidden;margin-bottom:4px;">
                 <div style="height:100%;width:${s.progress}%;background:${vcol[s.verdict] === 'var(--text-secondary)' ? 'var(--emerald-400)' : vcol[s.verdict]};"></div></div>
-            <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${s.n_clv} из ${s.target} ставок с CLV до решения · всего записано ${s.n}</div>
+            <div style="font-size:10px;color:var(--text-tertiary);margin-bottom:8px;">${s.metric === 'roi' ? `${s.settled} из ${s.target} рассчитанных ставок` : `${s.n_clv} из ${s.target} ставок с CLV`} до решения · всего записано ${s.n}</div>
             <div class="tools-stats">
                 <div><b style="color:${signColor(s.avg_clv)};">${fmtSigned(s.avg_clv, 2)}</b><span>средний CLV</span></div>
                 <div><b>${s.beat == null ? '—' : s.beat + '%'}</b><span>лучше закрытия</span></div>
