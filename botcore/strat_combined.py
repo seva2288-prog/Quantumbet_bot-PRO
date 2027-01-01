@@ -188,6 +188,11 @@ def find_top_matches_with_tm25(matches):
     except Exception as e:
         logger.exception(f"❌ Бумажные стратегии упали: {e}")
     try:
+        from botcore import value_filter
+        value_filter.record_strong(near)
+    except Exception as e:
+        logger.exception(f"❌ Бумага «сильные победы» упала: {e}")
+    try:
         from botcore import asian
         asian.record_picks(near)
     except Exception as e:

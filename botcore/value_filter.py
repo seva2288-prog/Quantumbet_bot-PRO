@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-Пометка ставок на победу (П1/П2) и тотал 2.5 «сильная» / «слабая». Сами ставки не меняются, группы только считаются.
+Пометка ставок на победу (П1/П2) и тотал 2.5 «сильная» / «слабая» и две бумажные
+стратегии на её основе. Слабые победы бот не ставит, а пишет на бумагу (paper_weak_win); сильные с кэфом чуть
+выше честного (от 0%, а не от 2%) записываются как paper_strong_win. Тоталы только помечаются.
 
 Ставка «кэф выше честного» сильная, если все признаки за команду, на которую ставим:
   деньги: в её последних матчах кэф к началу игры падал больше, чем у соперника
@@ -52,7 +54,8 @@ RULE = 2                    # версия правила: метки прежн
 VERSION = 3                 # формат строк файла: после смены база скачивается заново
 WINS, TOTALS = ('П1', 'П2'), ('ТБ 2.5', 'ТМ 2.5')
 # стратегии «кэф выше честного»; движение линии, составы и пары выбирают ставку иначе
-SOURCES = ('value', '70_percent', 'probable', 'late_value', 'tm25_premium', 'tm25_standard')
+SOURCES = ('value', '70_percent', 'probable', 'late_value', 'tm25_premium', 'tm25_standard',
+           'weak_win', 'strong_win')
 CUPS = ('uefa', 'cup', 'copa', 'coppa', 'coupe', 'pokal', 'beker', 'taça', 'taca', 'trophy', 'friendl')
 TAGS = ('strong', 'mixed', 'weak')
 TAG_RU = {'strong': 'Сильные', 'mixed': 'Обычные', 'weak': 'Слабые'}
@@ -330,6 +333,70 @@ def signal_line(match, now=None):
     except Exception as e:
         logger.error(f"value_filter signal: {e}")
         return ''
+
+
+def skip_weak(match):
+    """Слабую победу рыночной стратегии не ставим: запись в paper_weak_win (одна на матч). -> True, если пропущена."""
+    if not (Config.VALUE_FILTER_ENABLED and Config.WEAK_WIN_SKIP_ENABLED) or _base(match.get('source')) not in SOURCES:
+        return False
+    from botcore import clv_tracker, strategy_auto
+    bb = match.get('best_bet') or {}
+    sel = clv_tracker.normalize_selection(bb.get('type'), bb.get('label'))
+    if sel not in WINS:
+        return False
+    r = assess(match.get('home'), match.get('away'), sel,
+               datetime.now(timezone.utc).date().isoformat(), match.get('league'))
+    if not r or r['tag'] != 'weak':
+        return False
+    if not strategy_auto.recorded(match.get('fixture_id'), 'weak_win'):
+        clv_tracker.record_pick(match, source='paper_weak_win')
+        logger.info(f"⚠️ Слабая победа пропущена: {match.get('home')} – {match.get('away')} {sel} @ {bb.get('odds')}")
+    return True
+
+
+def strong_pick(home, away, league, odds_data, day=None):
+    """Сильная победа с кэфом мягкой конторы выше честной цены Pinnacle -> строка market.evaluate_selections или None."""
+    day = day or datetime.now(timezone.utc).date().isoformat()
+    for row in market.evaluate_selections(odds_data):
+        if (row['label'] in WINS and Config.STRONG_WIN_MIN_EDGE < row['edge'] <= Config.MARKET_MAX_EDGE
+                and market._is_sharp(row['prob_source']) and not market._is_sharp(row['bookmaker'])):
+            r = assess(home, away, row['label'], day, league)
+            if r and r['tag'] == 'strong':
+                return row
+    return None
+
+
+def record_strong(matches, get_odds=None, record=None, parse_time=None):
+    """Бумага «Сильные победы»: одна ставка на матч. -> число новых записей."""
+    if not (Config.VALUE_FILTER_ENABLED and Config.STRONG_WIN_ENABLED):
+        return 0
+    from botcore import odds_age, strategy_auto
+    if get_odds is None:
+        from botcore.football_api import football_api
+        get_odds = football_api.get_match_odds
+    if parse_time is None:
+        from botcore.common import parse_match_time_to_msk as parse_time
+    record = record or strategy_auto.submit
+    st, added = states(), 0
+    for match in matches or []:
+        fx, lg, teams = ((match or {}).get(k) or {} for k in ('fixture', 'league', 'teams'))
+        home, away = ((teams.get(k) or {}).get('name', '') for k in ('home', 'away'))
+        fid = fx.get('id')
+        if (not fid or ((fx.get('status') or {}).get('short') or 'NS') not in ('NS', 'TBD')
+                or not st.get(team_key(home)) or not st.get(team_key(away))
+                or strategy_auto.recorded(fid, 'strong_win')):
+            continue
+        try:
+            fo = match.get('_preloaded_odds') or get_odds(fid)
+            row = strong_pick(home, away, lg.get('name'), fo) if fo and not odds_age.is_stale(fo) else None
+            if row and record({'fixture_id': fid, 'home': home, 'away': away, 'league': lg.get('name', ''),
+                               'league_id': lg.get('id'), 'match_time': parse_time(fx.get('date', ''))},
+                              source='paper_strong_win', best_bet=row):
+                added += 1
+        except Exception as e:
+            logger.error(f"[strong_win] {fid}: {e}")
+    logger.info(f"📝 Сильные победы (бумага): новых записей {added}")
+    return added
 
 
 def tag_picks():

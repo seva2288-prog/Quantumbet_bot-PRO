@@ -139,3 +139,68 @@ def test_old_database_gets_columns(tmp_path):
             c.execute(f'ALTER TABLE clv_picks DROP COLUMN {col}')
     clv_tracker.set_db_path(p)
     assert clv_tracker.record_pick(match(), now=NOW) and strength() is None
+
+
+# ------------------------------------------------------------
+# пропуск слабых и бумага «Сильные победы»
+# ------------------------------------------------------------
+@pytest.fixture
+def today(tmp_path, monkeypatch):
+    """База, где «сегодня» — день после последнего тура."""
+    from botcore import strategy_auto
+    strategy_auto.set_path(str(tmp_path / 'state.json'))
+
+    class Day(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+    vf.refresh(NOW, fetch)
+    monkeypatch.setattr(vf, 'datetime', Day)
+    yield strategy_auto
+    strategy_auto.set_path(None)
+
+
+def sources():
+    with clv_tracker._conn() as c:
+        return [(r['fixture_id'], r['source'], r['selection']) for r in c.execute('SELECT * FROM clv_picks ORDER BY id')]
+
+
+def test_weak_win_goes_to_paper_once(today):
+    picks = [match(1), match(2, bet='П2'), match(3, bet='П2', src='line_movement'), match(4, bet='ТМ 2.5')]
+    for _ in range(2):
+        assert [p['fixture_id'] for p in today.split_picks(picks)] == [1, 3, 4]
+    assert sources() == [(2, 'paper_weak_win', 'П2')]
+    assert today.source_name('paper_weak_win') == 'Бумага: слабые победы (пропущены)'
+
+
+def test_weak_skip_can_be_switched_off(today, monkeypatch):
+    monkeypatch.setattr(Config, 'WEAK_WIN_SKIP_ENABLED', False)
+    assert len(today.split_picks([match(2, bet='П2')])) == 1 and sources() == []
+
+
+def test_unknown_team_is_not_skipped(today):
+    assert len(today.split_picks([match(2, home='Нет такой', bet='П2')])) == 1
+
+
+def odds(home=2.06, away=3.65):
+    pin = {'home': 2.0, 'draw': 3.6, 'away': 3.9}
+    return {'all_bookmakers': {'Pinnacle': pin, 'Bet365': {**pin, 'home': home, 'away': away}, '1xBet': {**pin, 'home': 2.0}}}
+
+
+def fixture(home='Arsenal', away='Chelsea', o=None):
+    return {'fixture': {'id': 9, 'date': '2026-12-20T15:00:00+00:00', 'status': {'short': 'NS'}},
+            'league': {'id': 39, 'name': 'Premier League'}, 'teams': {'home': {'name': home}, 'away': {'name': away}},
+            '_preloaded_odds': o or odds()}
+
+
+def test_strong_win_paper(today, monkeypatch):
+    monkeypatch.setattr('botcore.odds_age.is_stale', lambda *a, **k: False)
+    assert vf.record_strong([fixture(), fixture('Chelsea', 'Arsenal')]) == 1
+    assert vf.record_strong([fixture()]) == 0                                   # одна ставка на матч
+    assert sources() == [(9, 'paper_strong_win', 'П1')]
+    assert 'strong_win' not in today.STRATEGIES                                 # автомат сам её в реальные не переведёт
+
+
+def test_strong_win_needs_price_above_fair(today, monkeypatch):
+    monkeypatch.setattr('botcore.odds_age.is_stale', lambda *a, **k: False)
+    assert vf.record_strong([fixture(o=odds(home=2.01))]) == 0
