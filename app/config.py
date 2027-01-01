@@ -112,6 +112,9 @@ class Config:
     # «Лишний гол на табло»: гол А отменён по VAR, потом забила Б -> «проверь табло Фонбета» (botcore/phantom_score.py)
     PHANTOM_PUSH_ENABLED = os.getenv("PHANTOM_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
     RED_PUSH_ENABLED = os.getenv("RED_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
+    # Гол, красная карточка и результат по матчам из «Моих ставок» (botcore/my_bets_push.py)
+    MY_BETS_PUSH_ENABLED = os.getenv("MY_BETS_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
+    MY_BETS_PUSH_SECONDS = int(os.getenv("MY_BETS_PUSH_SECONDS", "30"))
     VAR_CHECK_SECONDS = int(os.getenv("VAR_CHECK_SECONDS", os.getenv("VAR_ALERT_SECONDS", "30")))
     MARKET_MAX_PICKS = int(os.getenv("MARKET_MAX_PICKS", "10"))
     MARKET_MIN_EDGE = float(os.getenv("MARKET_MIN_EDGE", "2"))    # %, минимальный перевес

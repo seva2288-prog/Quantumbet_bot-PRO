@@ -228,7 +228,9 @@ def settle(now=None, get_result=None):
         if res.get('status') in clv_tracker.VOID_STATUSES:
             result = 'void'
         elif res.get('is_final'):
-            g = res.get('goals') or {}
+            g = res.get('fulltime') or {}      # ставки на основное время, без дополнительного
+            if g.get('home') is None or g.get('away') is None:
+                g = res.get('goals') or {}
             if g.get('home') is None or g.get('away') is None:
                 continue
             result = clv_tracker.outcome(r['selection'], int(g['home']), int(g['away']))

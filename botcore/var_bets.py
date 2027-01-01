@@ -8,7 +8,8 @@
 
 Уведомление админу уходит по каждой отмене гола в любом матче и любом тайме (VAR_PUSH_ENABLED),
 раньше запроса кэфов, чтобы не терять время. Ставки пишутся только по 1-му тайму.
-Так же приходит уведомление о красной карточке в 1-м тайме (RED_PUSH_ENABLED), ставок по ней нет.
+Так же приходит уведомление о красной карточке в 1-м тайме (RED_PUSH_ENABLED), ставок по ней нет;
+по матчам из «Моих ставок» о красных пишет botcore/my_bets_push.py.
 
 Что делает задача (каждые VAR_CHECK_SECONDS секунд, один запрос /fixtures?live=all — все матчи):
   1. находит отмену гола: только событие VAR («Goal cancelled», «Goal Disallowed - ...»).
@@ -295,6 +296,8 @@ def var_bets_job(request=None, parse_live=None, now=None):
     red_on = getattr(Config, 'RED_PUSH_ENABLED', True)
     phantom_on = getattr(Config, 'PHANTOM_PUSH_ENABLED', True)
     from botcore import phantom_score
+    from botcore import my_bets_push
+    mine = my_bets_push.watched_fids() if red_on else set()   # о красных в этих матчах пишет my_bets_push
     now = now or datetime.utcnow()
     data = _load()
     live_state, bets = data['live'], data['bets']
@@ -366,7 +369,7 @@ def var_bets_job(request=None, parse_live=None, now=None):
         if push_on:
             for ev, p in found:
                 _queue_push(rec, ev, push_text(f, ev, p, score))
-        if red_on:
+        if red_on and fid not in mine:
             _queue_reds(rec, f, events, score, el, short)
         _send_pushes(rec)
         try:   # «лишний гол на табло»: отмена у А, потом гол Б (botcore/phantom_score.py)
