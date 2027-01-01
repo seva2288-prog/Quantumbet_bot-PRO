@@ -232,9 +232,11 @@ function renderMarketInfo(best, m) {
     } else if (c && best.market_anchored) {
         clvLine = `<div>⏳ CLV посчитаем перед стартом матча</div>`;
     }
-    // пометка ставки на победу: движение линий и удары последних матчей за неё или против
+    // пометка ставки на победу или тотал 2.5: движение линий и удары последних матчей за неё или против
+    const tot = String(m.bet || '').match(/(ТБ|ТМ|over|under)\s*2[.,]5/i);
+    const markKey = tot ? (/ТБ|over/i.test(tot[1]) ? 'ТБ 2.5' : 'ТМ 2.5') : DM_SEL_NAMES[dmBetSelection(m.bet)];
     const mark = c && { strong: ['💪 Сильная ставка', 'линии и удары за неё', 'var(--emerald-400)'],
-        weak: ['⚠️ Слабая ставка', 'линии и удары против', 'var(--gold-400)'] }[(c.strength || {})[DM_SEL_NAMES[dmBetSelection(m.bet)]]];
+        weak: ['⚠️ Слабая ставка', 'линии и удары против', 'var(--gold-400)'] }[(c.strength || {})[markKey]];
     const strengthLine = mark
         ? `<div><b style="color:${mark[2]};">${mark[0]}</b>: ${mark[1]}</div>` : '';
     // банкролл: ставка по дробному Келли от банка пользователя (вместо фиксированной суммы бота)

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Пометка ставок на победу (П1/П2) «сильная» / «слабая». Сами ставки не меняются, группы только считаются.
+Пометка ставок на победу (П1/П2) и тотал 2.5 «сильная» / «слабая». Сами ставки не меняются, группы только считаются.
 
 Ставка «кэф выше честного» сильная, если оба признака за команду, на которую ставим:
   деньги: в её последних матчах кэф к началу игры падал больше, чем у соперника
@@ -10,7 +10,12 @@
 Оба против — слабая, один за — обычная.
 
 Бэктест (project files backtest/higher_math/part3, пороги — медианы сезонов до 21/22):
-сильные ROI +8.1 / +14.0 / +8.8 / +11.3% (12–17, 17–22, 22 – янв. 2026, 2026), слабые −3.2 / −10.2 / −12.6 / −24.6%.
+победы: сильные ROI +8.1 / +14.0 / +8.8 / +11.3% (12–17, 17–22, 22 – янв. 2026, 2026), слабые −3.2 / −10.2 / −12.6 / −24.6%.
+
+Тотал 2.5 (part4), обе команды вместе:
+  деньги: в их последних матчах кэф на ТБ к началу игры падал (для ТМ — рос), вес половинится за 3 матча, > VF_OVER;
+  удары:  забивали меньше, чем полагалось по ударам (для ТМ — больше), вес половинится за 6 матчей, < VF_LUCK.
+Сильные ROI +8.8 / +3.2 / +15.9 / +13.5% (19–22, 22–24, 24 – янв. 2026, 2026), слабые −3.7 / +3.0 / −5.1 / −19.7%.
 
 Данные — CSV football-data.co.uk (бесплатно, обновляются примерно дважды в неделю). Еврокубки и лиги,
 которых там нет, не помечаются: на них правило не проверялось.
@@ -36,18 +41,25 @@ MIN_MATCHES = 5             # меньше матчей команды в баз
 VF_LINE, VF_SHOTS = 0.007, 0.054
 K_LINE, K_SHOTS = .5 ** (1 / 10), .5 ** (1 / 5)
 SHOTS_PER_GOAL = 4
+VF_OVER, VF_LUCK = 0.031, 0.068
+K_OVER, K_LUCK = .5 ** (1 / 3), .5 ** (1 / 6)
+# ожидаемые голы и удары матча по линии на тотал (регрессия на сезонах до 21/22): сдвиг, наклон
+GOALS_FIT, SHOTS_FIT, LUCK_PER_SHOT = (.1362, .9417), (13.535, 3.6112), .1
+VERSION = 2                 # формат строк файла: после смены база скачивается заново
+WINS, TOTALS = ('П1', 'П2'), ('ТБ 2.5', 'ТМ 2.5')
 # стратегии «кэф выше честного»; движение линии, составы и пары выбирают ставку иначе
-SOURCES = ('value', '70_percent', 'probable', 'late_value')
+SOURCES = ('value', '70_percent', 'probable', 'late_value', 'tm25_premium', 'tm25_standard')
 CUPS = ('uefa', 'cup', 'copa', 'coppa', 'coupe', 'pokal', 'beker', 'taça', 'taca', 'trophy', 'friendl')
 TAGS = ('strong', 'mixed', 'weak')
 TAG_RU = {'strong': 'Сильные', 'mixed': 'Обычные', 'weak': 'Слабые'}
-SIGNAL_RU = {'strong': '💪 Сильная ставка: за команду и деньги, и удары',
-             'mixed': '▫️ Обычная ставка: деньги и удары расходятся',
-             'weak': '⚠️ Слабая ставка: деньги и удары против команды'}
+SIGNAL_RU = {'strong': '💪 Сильная ставка: линия и удары за неё',
+             'mixed': '▫️ Обычная ставка: линия и удары расходятся',
+             'weak': '⚠️ Слабая ставка: линия и удары против'}
+MARKET_RU = {'win': 'Победа', 'total': 'Тотал'}
 
 _lock = Lock()
 _path = None
-_states = None              # {'E|Arsenal': {'league', 'hist': [(дата, сила линии, удары, матчей)]}}
+_states = None              # {'E|Arsenal': {'league', 'hist': [(дата, линия, удары, матчей, линия на голы, везение)]}}
 _teams = None
 
 
@@ -74,7 +86,7 @@ def _season_code(y):
 
 
 # ------------------------------------------------------------
-# CSV -> строки [дата, хозяева, гости, сдвиг линии, удары сверх ожидания]
+# CSV -> строки [дата, хозяева, гости, сдвиг линии, удары сверх ожидания, сдвиг ТБ, голы сверх ударов]
 # ------------------------------------------------------------
 def _num(row, *cols):
     for c in cols:
@@ -87,11 +99,11 @@ def _num(row, *cols):
     return None
 
 
-def _fair(row, *sets):
+def _fair(row, *sets, top=1.3):
     """Первый полный и похожий на правду набор кэфов -> вероятности без маржи."""
     for cols in sets:
         o = [_num(row, c) for c in cols]
-        if all(x and x > 1.005 for x in o) and .97 < sum(1 / x for x in o) < 1.3:
+        if all(x and x > 1.005 for x in o) and .97 < sum(1 / x for x in o) < top:
             return market.devig(o)
     return None
 
@@ -110,9 +122,14 @@ def _bisect(f, lo, hi, n=22):
     return (lo + hi) / 2
 
 
+def exp_total(p_over):
+    """Ожидаемая сумма голов: Пуассон с такой вероятностью ТБ 2.5."""
+    return _bisect(lambda m: 1 - sum(_pois(m, 3)) - p_over, .8, 5.5)
+
+
 def supremacy(p_home, p_away, p_over):
     """Ожидаемая разница голов: Пуассон, который даёт эти П1 − П2 и ТБ 2.5."""
-    mu = _bisect(lambda m: 1 - sum(_pois(m, 3)) - p_over, .8, 5.5)
+    mu = exp_total(p_over)
 
     def diff(s):
         h, a = _pois(max((mu + s) / 2, .05)), _pois(max((mu - s) / 2, .05))
@@ -144,12 +161,24 @@ def parse_csv(text):
         if not op or not cl:
             continue
         ou = _fair(r, ('PC>2.5', 'PC<2.5'), ('AvgC>2.5', 'AvgC<2.5'), ('P>2.5', 'P<2.5'), ('Avg>2.5', 'Avg<2.5'))
+        over = None                     # открытие и закрытие из одного источника: у биржи и Pinnacle свой уровень
+        for o_, c_ in (('P', 'PC'), ('BFE', 'BFEC'), ('Avg', 'AvgC')):
+            a, b = (_fair(r, (f'{x}>2.5', f'{x}<2.5'), top=1.15) for x in (o_, c_))
+            if a and b:
+                over = math.log(b[0] / b[1]) - math.log(a[0] / a[1])
+                break
         line = math.log(cl[0] / cl[2]) - math.log(op[0] / op[2])
         hs, as_ = _num(r, 'HS'), _num(r, 'AS')
         shots = None if hs is None or as_ is None else \
             hs - as_ - SHOTS_PER_GOAL * supremacy(cl[0], cl[2], ou[0] if ou else .5)
+        luck, goals = None, (_num(r, 'FTHG'), _num(r, 'FTAG'))
+        if shots is not None and None not in goals and ou:
+            mu = exp_total(ou[0])
+            luck = sum(goals) - GOALS_FIT[0] - GOALS_FIT[1] * mu \
+                - LUCK_PER_SHOT * (hs + as_ - SHOTS_FIT[0] - SHOTS_FIT[1] * mu)
         out.append([day.isoformat(), r['HomeTeam'].strip(), r['AwayTeam'].strip(), round(line, 4),
-                    None if shots is None else round(shots, 2)])
+                    None if shots is None else round(shots, 2),
+                    None if over is None else round(over, 4), None if luck is None else round(luck, 3)])
     return out
 
 
@@ -157,23 +186,26 @@ def parse_csv(text):
 # состояние команд
 # ------------------------------------------------------------
 def build_states(rows):
-    """{'2627_E0': [строки]} -> {'E|Arsenal': {'league', 'hist': [[дата, линия, удары, матчей], ...]}}"""
+    """{'2627_E0': [строки]} -> {'E|Arsenal': {'league', 'hist': [(дата, линия, удары, матчей, линия на голы, везение), ...]}}"""
     flat = sorted((r + [key.split('_')[1]] for key, rs in rows.items() for r in rs), key=lambda r: r[0])
     st = {}
-    for day, home, away, line, shots, lg in flat:
+    for day, home, away, line, shots, over, luck, lg in flat:
         for team, sg in ((home, 1), (away, -1)):
             s = st.setdefault(f'{_country(lg)}|{team}', {'league': lg, 'hist': []})
-            _, l0, s0, n = s['hist'][-1] if s['hist'] else (None, 0.0, 0.0, 0)
+            _, l0, s0, n, o0, u0 = s['hist'][-1] if s['hist'] else (None, 0.0, 0.0, 0, 0.0, 0.0)
             s['league'] = lg
             s['hist'].append((day, K_LINE * l0 + (1 - K_LINE) * sg * line,
-                              s0 if shots is None else K_SHOTS * s0 + (1 - K_SHOTS) * sg * shots, n + 1))
+                              s0 if shots is None else K_SHOTS * s0 + (1 - K_SHOTS) * sg * shots, n + 1,
+                              o0 if over is None else K_OVER * o0 + (1 - K_OVER) * over,
+                              u0 if luck is None else K_LUCK * u0 + (1 - K_LUCK) * luck))
     return st
 
 
 def _load():
     try:
         with open(_file(), encoding='utf-8') as f:
-            return json.load(f)
+            d = json.load(f)
+        return d if d.get('v') == VERSION else {}
     except (FileNotFoundError, ValueError):
         return {}
 
@@ -222,7 +254,7 @@ def refresh(now=None, get=None):
     with _lock:
         tmp = _file() + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'at': today.isoformat(), 'rows': rows}, f, ensure_ascii=False, separators=(',', ':'))
+            json.dump({'v': VERSION, 'at': today.isoformat(), 'rows': rows}, f, ensure_ascii=False, separators=(',', ':'))
         os.replace(tmp, _file())
         _states = None
     return done
@@ -247,7 +279,7 @@ def team_key(name):
 
 def assess(home, away, selection, day, league=''):
     """-> {'tag', 'line', 'shots'} по матчам до day ('гггг-мм-дд') или None, если данных нет."""
-    if selection not in ('П1', 'П2') or any(w in str(league or '').lower() for w in CUPS):
+    if selection not in WINS + TOTALS or any(w in str(league or '').lower() for w in CUPS):
         return None
     st = states()
     a, b = st.get(team_key(home)), st.get(team_key(away))
@@ -259,9 +291,13 @@ def assess(home, away, selection, day, league=''):
     fresh = (date.fromisoformat(day) - timedelta(days=120)).isoformat()
     if min(x[0] for x in last) < fresh:                   # база давно не обновлялась
         return None
-    sg = 1 if selection == 'П1' else -1
-    line, shots = sg * (last[0][1] - last[1][1]), sg * (last[0][2] - last[1][2])
-    votes = (line > VF_LINE) + (shots > VF_SHOTS)
+    sg = 1 if selection in ('П1', 'ТБ 2.5') else -1
+    if selection in WINS:
+        line, shots = sg * (last[0][1] - last[1][1]), sg * (last[0][2] - last[1][2])
+        votes = (line > VF_LINE) + (shots > VF_SHOTS)
+    else:
+        line, shots = sg * (last[0][4] + last[1][4]), sg * (last[0][5] + last[1][5])
+        votes = (line > VF_OVER) + (shots < VF_LUCK)
     return {'tag': ('weak', 'mixed', 'strong')[votes], 'line': round(line, 4), 'shots': round(shots, 2)}
 
 
@@ -293,7 +329,8 @@ def tag_picks():
     src = SOURCES + tuple('paper_' + s for s in SOURCES)
     with ct._conn() as c:
         rows = c.execute("SELECT id, home, away, league, selection, created_at FROM clv_picks WHERE strength IS NULL"
-                         f" AND selection IN ('П1','П2') AND source IN ({','.join('?' * len(src))})", src).fetchall()
+                         f" AND selection IN ({','.join('?' * len(WINS + TOTALS))})"
+                         f" AND source IN ({','.join('?' * len(src))})", WINS + TOTALS + src).fetchall()
     n = 0
     for r in rows:
         a = assess(r['home'], r['away'], r['selection'], r['created_at'][:10], r['league'])
@@ -321,38 +358,39 @@ def boot_job():
 # счёт
 # ------------------------------------------------------------
 def groups(now=None):
-    """{'real': {'strong': [строки], ...}, 'paper': {...}}: матч+исход один раз, реальная запись важнее бумаги."""
+    """[(рынок, 'real'|'paper', пометка, строки)] без пустых: матч+исход один раз, реальная запись важнее бумаги."""
     from botcore import clv_tracker as ct
     with ct._conn() as c:
         rows = c.execute("SELECT * FROM clv_picks WHERE strength IS NOT NULL AND kickoff_utc <= ? ORDER BY id",
                          (ct._iso(now or ct._utcnow()),)).fetchall()
-    out = {k: {t: [] for t in TAGS} for k in ('real', 'paper')}
+    out = {(m, g, t): [] for m in MARKET_RU for g in ('real', 'paper') for t in TAGS}
     seen = set()
     for paper in (False, True):
         for r in rows:
             k = (r['fixture_id'], r['selection'])
             if r['source'].startswith('paper_') == paper and k not in seen:
                 seen.add(k)
-                out['paper' if paper else 'real'][r['strength']].append(r)
-    return out
+                out['win' if r['selection'] in WINS else 'total', 'paper' if paper else 'real', r['strength']].append(r)
+    return [(*k, v) for k, v in out.items() if v]
+
+
+def _name(market_, group, tag):
+    return f"{MARKET_RU[market_]}: {TAG_RU[tag].lower()}" + (', бумага' if group == 'paper' else '')
 
 
 def summary(now=None):
-    """Для приложения: [{'group', 'tag', 'name', 'n', 'n_clv', 'avg_clv', 'roi', 'settled'}]"""
+    """Для приложения: [{'market', 'group', 'tag', 'name', 'n', 'n_clv', 'avg_clv', 'roi', 'settled'}]"""
     from botcore import clv_tracker as ct
     out = []
-    for g, tags in groups(now).items():
-        for t in TAGS:
-            if tags[t]:
-                s = ct._summary(tags[t])
-                out.append({'group': g, 'tag': t, 'name': TAG_RU[t] + (', бумага' if g == 'paper' else ''),
-                            'n': s['n'], 'n_clv': s['n_clv'], 'settled': s['n_settled'],
-                            'avg_clv': None if s['avg_clv'] is None else round(s['avg_clv'], 2),
-                            'roi': None if s['roi'] is None else round(s['roi'], 1)})
+    for m, g, t, rows in groups(now):
+        s = ct._summary(rows)
+        out.append({'market': m, 'group': g, 'tag': t, 'name': _name(m, g, t),
+                    'n': s['n'], 'n_clv': s['n_clv'], 'settled': s['n_settled'],
+                    'avg_clv': None if s['avg_clv'] is None else round(s['avg_clv'], 2),
+                    'roi': None if s['roi'] is None else round(s['roi'], 1)})
     return out
 
 
 def report_lines(now=None):
     from botcore import clv_tracker as ct
-    return [ct._line(TAG_RU[t] + (', бумага' if g == 'paper' else ''), ct._summary(tags[t]))
-            for g, tags in groups(now).items() for t in TAGS if tags[t]]
+    return [ct._line(_name(m, g, t), ct._summary(rows)) for m, g, t, rows in groups(now)]

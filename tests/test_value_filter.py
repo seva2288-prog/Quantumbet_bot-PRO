@@ -9,16 +9,16 @@ from app.config import Config
 from botcore import clv_tracker, value_filter as vf
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
-HEAD = 'Date,HomeTeam,AwayTeam,FTR,HS,AS,PSH,PSD,PSA,PSCH,PSCD,PSCA,AvgC>2.5,AvgC<2.5'
+HEAD = 'Date,HomeTeam,AwayTeam,FTR,FTHG,FTAG,HS,AS,PSH,PSD,PSA,PSCH,PSCD,PSCA,Avg>2.5,Avg<2.5,AvgC>2.5,AvgC<2.5'
 
 
 def season(rounds=8):
-    """К «Арсеналу» линия шла и бил он много, у «Челси» наоборот."""
+    """К «Арсеналу» линия шла и бил он много, у «Челси» наоборот. Кэф на ТБ у всех падал, голов меньше, чем по ударам."""
     out = [HEAD]
     for i in range(rounds):
         d = (date(2026, 10, 1) + timedelta(days=7 * i)).strftime('%d/%m/%Y')
-        out.append(f'{d},Arsenal,Leeds,H,22,5,2.10,3.50,3.60,1.90,3.60,4.20,1.90,1.95')
-        out.append(f'{d},Chelsea,Everton,A,5,20,1.90,3.60,4.20,2.10,3.50,3.60,1.90,1.95')
+        out.append(f'{d},Arsenal,Leeds,H,1,0,22,5,2.10,3.50,3.60,1.90,3.60,4.20,2.00,1.85,1.85,2.00')
+        out.append(f'{d},Chelsea,Everton,A,0,1,5,20,1.90,3.60,4.20,2.10,3.50,3.60,2.00,1.85,1.85,2.00')
     return '\n'.join(out)
 
 
@@ -82,10 +82,26 @@ def test_pick_is_tagged_and_counted_separately():
     assert clv_tracker.record_pick(match(1, src='paper_late_value'), now=NOW)  # та же ставка на бумаге
     assert (strength(1), strength(2), strength(3)) == ('strong', 'weak', None)
     later = NOW + timedelta(days=1)
-    assert [(s['group'], s['tag'], s['n']) for s in vf.summary(later)] == [('real', 'strong', 1), ('real', 'weak', 1)]
-    assert 'сильные и слабые' in clv_tracker.build_report(days=7, now=later)
+    assert [(s['market'], s['group'], s['tag'], s['n']) for s in vf.summary(later)] == [
+        ('win', 'real', 'strong', 1), ('win', 'real', 'weak', 1)]
+    assert 'Сильные и слабые' in clv_tracker.build_report(days=7, now=later)
     assert 'Слабая' in vf.signal_line(match(bet='П2'), NOW)
     assert vf.signal_line(match(src='line_movement'), NOW) == ''
+
+
+def test_totals_are_tagged_by_their_own_rule():
+    vf.refresh(NOW, fetch)
+    assert clv_tracker.record_pick(match(bet='ТБ 2.5'), now=NOW)
+    assert clv_tracker.record_pick(match(2, bet='ТМ 2.5', src='tm25_standard'), now=NOW)
+    assert clv_tracker.record_pick(match(3, bet='ТБ 2.5', src='paper_fav_over'), now=NOW)
+    assert clv_tracker.clv_by_fixture([1])[1]['strength'] == {'ТБ 2.5': 'strong'} and strength(2) == 'weak'
+    assert [(s['name'], s['n']) for s in vf.summary(NOW + timedelta(days=1))] == [('Тотал: сильные', 1), ('Тотал: слабые', 1)]
+
+
+def test_file_of_old_format_is_downloaded_again(tmp_path):
+    (tmp_path / 'vf.json').write_text('{"at": "2026-12-19", "rows": {"2627_E0": [["2026-12-01", "A", "B", 0.1, 1.0]]}}')
+    assert vf.states() == {} and not vf._load()
+    assert vf.refresh(NOW, fetch) == 1
 
 
 def test_picks_before_first_download_are_tagged_later():

@@ -86,7 +86,7 @@ def set_db_path(path):
                 settled_at TEXT,
                 UNIQUE(fixture_id, selection, source)
             )""")
-        # сильная/слабая ставка на победу (botcore/value_filter.py)
+        # сильная/слабая ставка на победу и тотал (botcore/value_filter.py)
         have = {r[1] for r in c.execute("PRAGMA table_info(clv_picks)")}
         for col, typ in (('strength', 'TEXT'), ('strength_line', 'REAL'), ('strength_shots', 'REAL')):
             if col not in have:
@@ -200,7 +200,7 @@ def record_pick(match, source=None, best_bet=None, now=None):
     except Exception as e:
         logger.error(f"clv record_pick: {e}")
         return False
-    if added and sel in ('П1', 'П2'):
+    if added and sel in ('П1', 'П2', 'ТБ 2.5', 'ТМ 2.5'):
         try:
             from botcore import value_filter
             value_filter.tag_picks()
@@ -222,7 +222,7 @@ def update_kickoffs(match_times):
 def clv_by_fixture(fixture_ids):
     """{fixture_id: {'clv', 'close_odds', 'close_source', 'close_final', 'odds_taken'}} для карточек приложения.
     Если по матчу несколько записей — берём ту, где CLV уже посчитан.
-    strength — пометки всех ставок матча на победу: {'П1': 'strong'}."""
+    strength — пометки ставок матча на победу и тотал: {'П1': 'strong'}."""
     fids = sorted({int(f) for f in (fixture_ids or []) if str(f).isdigit()})
     if not fids:
         return {}
@@ -481,7 +481,7 @@ def build_report(days=7, now=None):
         logger.error(f"value_filter report: {e}")
         sl = []
     if sl:
-        msg += ["", "<b>Ставки на победу: сильные и слабые (за всё время):</b>"] + sl
+        msg += ["", "<b>Сильные и слабые ставки (за всё время):</b>"] + sl
     if paper_all:
         from botcore.strategy_auto import source_name
         groups = {}
