@@ -452,6 +452,8 @@ class FootballAPI:
                     'home': f.get('goals', {}).get('home'),
                     'away': f.get('goals', {}).get('away')
                 },
+                # счёт после 90 минут: в кубках goals включает дополнительное время, а ставки — нет
+                'goals90': score.get('fulltime') or {},
                 'halftime': {
                     'home': halftime.get('home'),
                     'away': halftime.get('away')
