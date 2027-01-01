@@ -159,7 +159,7 @@ class Config:
     FAV_OVER_ENABLED = os.getenv("FAV_OVER_ENABLED", "true").lower() in ("1", "true", "yes")
     FAV_OVER_MIN_TOTAL = float(os.getenv("FAV_OVER_MIN_TOTAL", "0.095"))
     FAV_OVER_MIN_SUP = float(os.getenv("FAV_OVER_MIN_SUP", "0.125"))
-    # Пометка ставок на победу «сильная» / «слабая» (botcore/value_filter.py): только счёт, ставки не меняет
+    # Пометка ставок на победу и тотал 2.5 «сильная» / «слабая» (botcore/value_filter.py): только счёт, ставки не меняет
     VALUE_FILTER_ENABLED = os.getenv("VALUE_FILTER_ENABLED", "true").lower() in ("1", "true", "yes")
     # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
     # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
