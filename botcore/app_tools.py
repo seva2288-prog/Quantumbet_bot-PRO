@@ -288,7 +288,14 @@ def clv_weekly(weeks=12, now=None):
         a = _agg(sub)
         a['weeks'] = {w: _agg([r for r in sub if r['week'] == w])['avg_clv'] for w in wk_list}
         by_strategy[name] = a
-    return {'weeks': wk_list, 'total': _agg(real), 'by_week': by_week, 'by_strategy': by_strategy}
+    try:
+        from botcore import value_filter
+        strength = value_filter.summary()
+    except Exception as e:
+        logger.error(f"value_filter summary: {e}")
+        strength = []
+    return {'weeks': wk_list, 'total': _agg(real), 'by_week': by_week, 'by_strategy': by_strategy,
+            'strength': strength}
 
 
 # ------------------------------------------------------------

@@ -255,6 +255,18 @@ def schedule_clv_tracker():
         id='clv_weekly_report', replace_existing=True,
         misfire_grace_time=6 * 3600, coalesce=True
     )
+    # сильные/слабые ставки на победу: база football-data раз в день, после деплоя — если её ещё нет
+    from botcore import value_filter
+    scheduler.add_job(
+        func=safe_job(value_filter.daily_job, "value_filter"),
+        trigger='cron', hour=8, minute=30, id='value_filter',
+        replace_existing=True, max_instances=1, misfire_grace_time=6 * 3600, coalesce=True
+    )
+    scheduler.add_job(
+        func=safe_job(value_filter.boot_job, "value_filter_boot"),
+        trigger='date', run_date=datetime.now(timezone.utc) + timedelta(minutes=2), id='value_filter_boot',
+        replace_existing=True, misfire_grace_time=3600
+    )
     # автопереключение стратегий: проверка каждый день, решение по понедельникам (внутри weekly_job)
     from botcore import strategy_auto
     scheduler.add_job(

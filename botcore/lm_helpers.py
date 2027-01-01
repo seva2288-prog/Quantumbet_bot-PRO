@@ -361,6 +361,10 @@ def _save_signals(picks):
                        f"📈 EV: {bb.get('ev', 0)}% | Prob: {bb.get('prob', 0)}%\n"
                        f"🏦 {_html.escape(str(bb.get('bookmaker', '—')))}\n"
                        f"🕒 Начало: {md.get('match_time', '—')} (МСК)")
+                from botcore import value_filter
+                strength = value_filter.signal_line(md)
+                if strength:
+                    txt += f"\n{strength}"
                 if md.get('probable'):
                     from botcore.probable import format_outcome_lines
                     txt += "\n\n🎲 <b>Вероятные исходы</b>\n" + format_outcome_lines(md['probable'])

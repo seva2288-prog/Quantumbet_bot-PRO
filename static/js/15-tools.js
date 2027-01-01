@@ -338,6 +338,19 @@ async function loadClvPanel() {
         });
     }
 
+    // ставки на победу: сильные, обычные, слабые
+    const strength = d.strength || [];
+    document.getElementById('strengthCard').style.display = strength.length ? '' : 'none';
+    document.getElementById('strengthTable').innerHTML = `<table class="tools-table" style="min-width:0;">
+        <thead><tr><th>Группа</th><th>Ставок</th><th>CLV</th><th>ROI</th></tr></thead>
+        <tbody>${strength.map(s => `<tr>
+            <td><b>${escapeHtml(s.name)}</b></td>
+            <td>${s.settled}/${s.n}</td>
+            <td style="color:${signColor(s.avg_clv)};font-weight:700;">${fmtSigned(s.avg_clv, 2)}</td>
+            <td style="color:${signColor(s.roi)};">${fmtSigned(s.roi)}</td>
+        </tr>`).join('')}</tbody></table>
+        <div style="font-size:10px;color:var(--text-tertiary);margin-top:8px;">Ставок: рассчитано / всего. Вывод не раньше 50 ставок в группе.</div>`;
+
     // таблица по стратегиям: итог + последние недели
     const strat = Object.entries(d.by_strategy || {});
     if (!strat.length) {
