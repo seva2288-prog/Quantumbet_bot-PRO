@@ -361,6 +361,9 @@ def settle_results(now=None, get_result=None):
             result, profit = 'void', 0.0
         elif res.get('is_final'):
             g = res.get('goals') or {}
+            g90 = res.get('goals90') or {}
+            if status in ('AET', 'PEN') and g90.get('home') is not None and g90.get('away') is not None:
+                g = g90
             if g.get('home') is None or g.get('away') is None:
                 continue
             result = outcome(r['selection'], int(g['home']), int(g['away']))

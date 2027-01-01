@@ -86,3 +86,17 @@ def test_groups_have_own_counts():
     assert not main & set(experiment.league_ids())
     assert not set(experiment.group_ids('exp_dz2')) & set(experiment.group_ids('exp_new'))
     assert all(i in Config.LEAGUE_COUNTRY for i in experiment.league_ids())
+
+
+def test_cup_extra_time_settles_by_90_minutes():
+    """Кубок: 1:1 после 90 минут и 2:1 в дополнительное время — ставка на П1 проиграла."""
+    p = {**_pick(5, 'value'), 'match_time': '01.01.2026 16:00'}
+    clv_tracker.record_pick(p, source='paper_exp_new')
+    res = {'status': 'AET', 'is_final': True, 'goals': {'home': 2, 'away': 1}, 'goals90': {'home': 1, 'away': 1}}
+    assert clv_tracker.settle_results(get_result=lambda fid: res) == 1
+    with clv_tracker._conn() as c:
+        assert c.execute('SELECT result FROM clv_picks').fetchone()['result'] == 'loss'
+
+
+def test_israel_and_algeria_in_wide_group():
+    assert {382, 383, 384, 496, 186, 514, 516} <= set(experiment.group_ids('exp_new'))
