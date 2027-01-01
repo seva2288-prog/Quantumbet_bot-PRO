@@ -9,16 +9,16 @@ from app.config import Config
 from botcore import clv_tracker, value_filter as vf
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
-HEAD = 'Date,HomeTeam,AwayTeam,FTR,FTHG,FTAG,HS,AS,PSH,PSD,PSA,PSCH,PSCD,PSCA,Avg>2.5,Avg<2.5,AvgC>2.5,AvgC<2.5'
+HEAD = 'Date,HomeTeam,AwayTeam,FTR,FTHG,FTAG,HS,AS,HC,AC,PSH,PSD,PSA,PSCH,PSCD,PSCA,Avg>2.5,Avg<2.5,AvgC>2.5,AvgC<2.5'
 
 
-def season(rounds=8):
+def season(rounds=8, hc=9):
     """К «Арсеналу» линия шла и бил он много, у «Челси» наоборот. Кэф на ТБ у всех падал, голов меньше, чем по ударам."""
     out = [HEAD]
     for i in range(rounds):
         d = (date(2026, 10, 1) + timedelta(days=7 * i)).strftime('%d/%m/%Y')
-        out.append(f'{d},Arsenal,Leeds,H,1,0,22,5,2.10,3.50,3.60,1.90,3.60,4.20,2.00,1.85,1.85,2.00')
-        out.append(f'{d},Chelsea,Everton,A,0,1,5,20,1.90,3.60,4.20,2.10,3.50,3.60,2.00,1.85,1.85,2.00')
+        out.append(f'{d},Arsenal,Leeds,H,1,0,22,5,{hc},2,2.10,3.50,3.60,1.90,3.60,4.20,2.00,1.85,1.85,2.00')
+        out.append(f'{d},Chelsea,Everton,A,0,1,5,20,2,9,1.90,3.60,4.20,2.10,3.50,3.60,2.00,1.85,1.85,2.00')
     return '\n'.join(out)
 
 
@@ -60,6 +60,21 @@ def test_strong_weak_and_mixed():
     assert tag('Arsenal', 'Chelsea', 'X') is None
     assert tag('Arsenal', 'Chelsea', 'П1', league='FA Cup') is None
     assert tag('Arsenal', 'Нет такой', 'П1') is None
+
+
+def test_corners_against_make_win_ordinary():
+    vf.refresh(NOW, lambda u: season(hc=0).replace(',2,9,', ',9,0,') if u.endswith('2627/E0.csv') else fetch(u))
+    a = vf.assess('Arsenal', 'Chelsea', 'П1', '2026-12-20')
+    assert a['tag'] == 'mixed' and a['line'] > 0 and a['shots'] > 0 and a['corners'] < 0
+
+
+def test_marks_of_old_rule_are_recounted():
+    vf.refresh(NOW, fetch)
+    clv_tracker.record_pick(match(), now=NOW)
+    with clv_tracker._conn() as c:
+        c.execute("UPDATE clv_picks SET strength='weak', strength_rule=NULL")
+    assert vf.tag_picks() == 1 and strength() == 'strong'
+    assert vf.tag_picks() == 0
 
 
 def test_only_past_matches_and_not_stale():
@@ -120,7 +135,7 @@ def test_old_database_gets_columns(tmp_path):
     p = str(tmp_path / 'old.db')
     clv_tracker.set_db_path(p)
     with sqlite3.connect(p) as c:
-        for col in ('strength', 'strength_line', 'strength_shots'):
+        for col in ('strength', 'strength_line', 'strength_shots', 'strength_corners', 'strength_rule'):
             c.execute(f'ALTER TABLE clv_picks DROP COLUMN {col}')
     clv_tracker.set_db_path(p)
     assert clv_tracker.record_pick(match(), now=NOW) and strength() is None

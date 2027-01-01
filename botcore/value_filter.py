@@ -2,15 +2,16 @@
 """
 Пометка ставок на победу (П1/П2) и тотал 2.5 «сильная» / «слабая». Сами ставки не меняются, группы только считаются.
 
-Ставка «кэф выше честного» сильная, если оба признака за команду, на которую ставим:
+Ставка «кэф выше честного» сильная, если все признаки за команду, на которую ставим:
   деньги: в её последних матчах кэф к началу игры падал больше, чем у соперника
           (сдвиг ln(P1/P2) от открытия к закрытию, вес половинится за 10 матчей), разница > VF_LINE;
   удары:  она бьёт больше, чем ждёт линия, в сравнении с соперником
-          (разница ударов − 4 × ожидаемая разница голов, вес половинится за 5 матчей), разница > VF_SHOTS.
-Оба против — слабая, один за — обычная.
+          (разница ударов − 4 × ожидаемая разница голов, вес половинится за 5 матчей), разница > VF_SHOTS;
+  угловые: она подаёт больше, чем ждёт линия, в сравнении с соперником (вес половинится за 3 матча).
+Все против — слабая, остальные — обычные.
 
-Бэктест (project files backtest/higher_math/part3, пороги — медианы сезонов до 21/22):
-победы: сильные ROI +8.1 / +14.0 / +8.8 / +11.3% (12–17, 17–22, 22 – янв. 2026, 2026), слабые −3.2 / −10.2 / −12.6 / −24.6%.
+Бэктест (project files backtest/higher_math/part5, пороги — медианы сезонов до 21/22):
+победы: сильные ROI +6.2 / +17.7 / +14.1 / +21.1% (12–17, 17–22, 22 – янв. 2026, 2026), слабые −5.3 / −9.4 / −30.7 / −15.8%.
 
 Тотал 2.5 (part4), обе команды вместе:
   деньги: в их последних матчах кэф на ТБ к началу игры падал (для ТМ — рос), вес половинится за 3 матча, > VF_OVER;
@@ -45,21 +46,24 @@ VF_OVER, VF_LUCK = 0.031, 0.068
 K_OVER, K_LUCK = .5 ** (1 / 3), .5 ** (1 / 6)
 # ожидаемые голы и удары матча по линии на тотал (регрессия на сезонах до 21/22): сдвиг, наклон
 GOALS_FIT, SHOTS_FIT, LUCK_PER_SHOT = (.1362, .9417), (13.535, 3.6112), .1
-VERSION = 2                 # формат строк файла: после смены база скачивается заново
+CORNERS_FIT = (0.3028, 1.972)          # разность угловых хозяев по ожидаемой разнице голов
+K_CORNERS = .5 ** (1 / 3)
+RULE = 2                    # версия правила: метки прежней версии пересчитываются
+VERSION = 3                 # формат строк файла: после смены база скачивается заново
 WINS, TOTALS = ('П1', 'П2'), ('ТБ 2.5', 'ТМ 2.5')
 # стратегии «кэф выше честного»; движение линии, составы и пары выбирают ставку иначе
 SOURCES = ('value', '70_percent', 'probable', 'late_value', 'tm25_premium', 'tm25_standard')
 CUPS = ('uefa', 'cup', 'copa', 'coppa', 'coupe', 'pokal', 'beker', 'taça', 'taca', 'trophy', 'friendl')
 TAGS = ('strong', 'mixed', 'weak')
 TAG_RU = {'strong': 'Сильные', 'mixed': 'Обычные', 'weak': 'Слабые'}
-SIGNAL_RU = {'strong': '💪 Сильная ставка: линия и удары за неё',
-             'mixed': '▫️ Обычная ставка: линия и удары расходятся',
-             'weak': '⚠️ Слабая ставка: линия и удары против'}
+SIGNAL_RU = {'strong': '💪 Сильная ставка: все признаки за неё',
+             'mixed': '▫️ Обычная ставка: признаки расходятся',
+             'weak': '⚠️ Слабая ставка: все признаки против'}
 MARKET_RU = {'win': 'Победа', 'total': 'Тотал'}
 
 _lock = Lock()
 _path = None
-_states = None              # {'E|Arsenal': {'league', 'hist': [(дата, линия, удары, матчей, линия на голы, везение)]}}
+_states = None              # {'E|Arsenal': {'league', 'hist': [(дата, линия, удары, матчей, линия на голы, везение, угловые)]}}
 _teams = None
 
 
@@ -86,7 +90,7 @@ def _season_code(y):
 
 
 # ------------------------------------------------------------
-# CSV -> строки [дата, хозяева, гости, сдвиг линии, удары сверх ожидания, сдвиг ТБ, голы сверх ударов]
+# CSV -> строки [дата, хозяева, гости, сдвиг линии, удары сверх ожидания, сдвиг ТБ, голы сверх ударов, угловые сверх ожидания]
 # ------------------------------------------------------------
 def _num(row, *cols):
     for c in cols:
@@ -169,8 +173,10 @@ def parse_csv(text):
                 break
         line = math.log(cl[0] / cl[2]) - math.log(op[0] / op[2])
         hs, as_ = _num(r, 'HS'), _num(r, 'AS')
-        shots = None if hs is None or as_ is None else \
-            hs - as_ - SHOTS_PER_GOAL * supremacy(cl[0], cl[2], ou[0] if ou else .5)
+        hc, ac = _num(r, 'HC'), _num(r, 'AC')
+        sup = supremacy(cl[0], cl[2], ou[0] if ou else .5)
+        shots = None if hs is None or as_ is None else hs - as_ - SHOTS_PER_GOAL * sup
+        corners = None if hc is None or ac is None else hc - ac - CORNERS_FIT[0] - CORNERS_FIT[1] * sup
         luck, goals = None, (_num(r, 'FTHG'), _num(r, 'FTAG'))
         if shots is not None and None not in goals and ou:
             mu = exp_total(ou[0])
@@ -178,7 +184,8 @@ def parse_csv(text):
                 - LUCK_PER_SHOT * (hs + as_ - SHOTS_FIT[0] - SHOTS_FIT[1] * mu)
         out.append([day.isoformat(), r['HomeTeam'].strip(), r['AwayTeam'].strip(), round(line, 4),
                     None if shots is None else round(shots, 2),
-                    None if over is None else round(over, 4), None if luck is None else round(luck, 3)])
+                    None if over is None else round(over, 4), None if luck is None else round(luck, 3),
+                    None if corners is None else round(corners, 2)])
     return out
 
 
@@ -186,18 +193,19 @@ def parse_csv(text):
 # состояние команд
 # ------------------------------------------------------------
 def build_states(rows):
-    """{'2627_E0': [строки]} -> {'E|Arsenal': {'league', 'hist': [(дата, линия, удары, матчей, линия на голы, везение), ...]}}"""
+    """{'2627_E0': [строки]} -> {'E|Arsenal': {'league', 'hist': [(дата, линия, удары, матчей, линия на голы, везение, угловые), ...]}}"""
     flat = sorted((r + [key.split('_')[1]] for key, rs in rows.items() for r in rs), key=lambda r: r[0])
     st = {}
-    for day, home, away, line, shots, over, luck, lg in flat:
+    for day, home, away, line, shots, over, luck, corners, lg in flat:
         for team, sg in ((home, 1), (away, -1)):
             s = st.setdefault(f'{_country(lg)}|{team}', {'league': lg, 'hist': []})
-            _, l0, s0, n, o0, u0 = s['hist'][-1] if s['hist'] else (None, 0.0, 0.0, 0, 0.0, 0.0)
+            _, l0, s0, n, o0, u0, c0 = s['hist'][-1] if s['hist'] else (None, 0.0, 0.0, 0, 0.0, 0.0, 0.0)
             s['league'] = lg
             s['hist'].append((day, K_LINE * l0 + (1 - K_LINE) * sg * line,
                               s0 if shots is None else K_SHOTS * s0 + (1 - K_SHOTS) * sg * shots, n + 1,
                               o0 if over is None else K_OVER * o0 + (1 - K_OVER) * over,
-                              u0 if luck is None else K_LUCK * u0 + (1 - K_LUCK) * luck))
+                              u0 if luck is None else K_LUCK * u0 + (1 - K_LUCK) * luck,
+                              c0 if corners is None else K_CORNERS * c0 + (1 - K_CORNERS) * sg * corners))
     return st
 
 
@@ -278,7 +286,7 @@ def team_key(name):
 
 
 def assess(home, away, selection, day, league=''):
-    """-> {'tag', 'line', 'shots'} по матчам до day ('гггг-мм-дд') или None, если данных нет."""
+    """-> {'tag', 'line', 'shots', 'corners'} по матчам до day ('гггг-мм-дд') или None, если данных нет."""
     if selection not in WINS + TOTALS or any(w in str(league or '').lower() for w in CUPS):
         return None
     st = states()
@@ -291,14 +299,17 @@ def assess(home, away, selection, day, league=''):
     fresh = (date.fromisoformat(day) - timedelta(days=120)).isoformat()
     if min(x[0] for x in last) < fresh:                   # база давно не обновлялась
         return None
+    corners = None
     sg = 1 if selection in ('П1', 'ТБ 2.5') else -1
     if selection in WINS:
         line, shots = sg * (last[0][1] - last[1][1]), sg * (last[0][2] - last[1][2])
-        votes = (line > VF_LINE) + (shots > VF_SHOTS)
+        corners = sg * (last[0][6] - last[1][6])
+        votes = (line > VF_LINE, shots > VF_SHOTS, corners > 0)
     else:
         line, shots = sg * (last[0][4] + last[1][4]), sg * (last[0][5] + last[1][5])
-        votes = (line > VF_OVER) + (shots < VF_LUCK)
-    return {'tag': ('weak', 'mixed', 'strong')[votes], 'line': round(line, 4), 'shots': round(shots, 2)}
+        votes = (line > VF_OVER, shots < VF_LUCK)
+    return {'tag': 'strong' if all(votes) else 'mixed' if any(votes) else 'weak', 'line': round(line, 4),
+            'shots': round(shots, 2), 'corners': None if corners is None else round(corners, 2)}
 
 
 def _base(source):
@@ -322,13 +333,14 @@ def signal_line(match, now=None):
 
 
 def tag_picks():
-    """Помечает записи CLV-трекера без пометки по данным на день ставки. -> сколько помечено."""
+    """Помечает записи CLV-трекера без пометки или с пометкой по старому правилу по данным на день ставки. -> сколько помечено."""
     if not Config.VALUE_FILTER_ENABLED:
         return 0
     from botcore import clv_tracker as ct
     src = SOURCES + tuple('paper_' + s for s in SOURCES)
     with ct._conn() as c:
-        rows = c.execute("SELECT id, home, away, league, selection, created_at FROM clv_picks WHERE strength IS NULL"
+        rows = c.execute("SELECT id, home, away, league, selection, created_at FROM clv_picks"
+                         f" WHERE (strength IS NULL OR COALESCE(strength_rule, 1) < {RULE})"
                          f" AND selection IN ({','.join('?' * len(WINS + TOTALS))})"
                          f" AND source IN ({','.join('?' * len(src))})", WINS + TOTALS + src).fetchall()
     n = 0
@@ -336,8 +348,8 @@ def tag_picks():
         a = assess(r['home'], r['away'], r['selection'], r['created_at'][:10], r['league'])
         if a:
             with ct._lock, ct._conn() as c:
-                c.execute("UPDATE clv_picks SET strength=?, strength_line=?, strength_shots=? WHERE id=?",
-                          (a['tag'], a['line'], a['shots'], r['id']))
+                c.execute("UPDATE clv_picks SET strength=?, strength_line=?, strength_shots=?, strength_corners=?,"
+                          " strength_rule=? WHERE id=?", (a['tag'], a['line'], a['shots'], a['corners'], RULE, r['id']))
             n += 1
     return n
 

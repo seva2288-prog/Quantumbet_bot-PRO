@@ -88,7 +88,8 @@ def set_db_path(path):
             )""")
         # сильная/слабая ставка на победу и тотал (botcore/value_filter.py)
         have = {r[1] for r in c.execute("PRAGMA table_info(clv_picks)")}
-        for col, typ in (('strength', 'TEXT'), ('strength_line', 'REAL'), ('strength_shots', 'REAL')):
+        for col, typ in (('strength', 'TEXT'), ('strength_line', 'REAL'), ('strength_shots', 'REAL'),
+                         ('strength_corners', 'REAL'), ('strength_rule', 'INTEGER')):
             if col not in have:
                 c.execute(f"ALTER TABLE clv_picks ADD COLUMN {col} {typ}")
         # 20.12.2026: пары двойного шанса переведены в бумагу — старые записи тоже (идемпотентно)
