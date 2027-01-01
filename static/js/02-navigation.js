@@ -126,8 +126,16 @@ function expandBottomNav() {
     }, { passive: true });
 
     // Свёрнутый кружок только раскрывает навигацию и не переключает вкладку
+    // Нажатие на уже открытую вкладку прокручивает страницу в начало
     nav.addEventListener('click', (e) => {
-        if (!nav.classList.contains('collapsed')) return;
+        if (!nav.classList.contains('collapsed')) {
+            const btn = e.target.closest('.nav-item[data-page]');
+            if (btn && btn.dataset.page === currentPage && window.scrollY > 0) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                haptic(6);
+            }
+            return;
+        }
         e.preventDefault();
         e.stopPropagation();
         anchor = Math.max(0, window.scrollY);
