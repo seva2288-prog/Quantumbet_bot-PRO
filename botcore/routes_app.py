@@ -8,7 +8,7 @@ from botcore.common import app, logger
 
 __all__ = ['api_odds_check', 'api_odds_check_fixtures', 'api_probable', 'api_bankroll', 'api_clv_weekly',
            'api_reviews', 'api_late85_signals', 'api_line_history', 'api_line_alerts', 'api_lineups',
-           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_paper', 'api_cards_paper', 'api_var_bets', 'api_phantom_score',
+           'api_lineups_recent', 'api_line_sparks', 'api_team_logos', 'api_best_odds', 'api_my_bets', 'api_my_bet_item', 'api_my_bets_limits', 'api_paper', 'api_cards_paper', 'api_var_bets', 'api_phantom_score',
            'api_strategies', 'api_week_matches', 'api_other_matches', 'api_other_match', 'api_other_live']
 
 
@@ -236,6 +236,18 @@ def api_my_bets():
         return jsonify({'status': 'ok', 'bet': bet})
     rows = my_bets.list_bets(_int_arg('limit', 200, 1, 5000))
     return jsonify({'status': 'ok', 'bets': rows, 'summary': my_bets.summary()})
+
+
+@app.route('/api/my_bets/limits', methods=['GET', 'POST'])
+def api_my_bets_limits():
+    """Дневной лимит: POST {stake, loss} (пусто выключает), в ответе расход за сегодня и остаток."""
+    from botcore import bet_limits
+    if request.method == 'POST':
+        try:
+            bet_limits.save_limits(request.get_json(silent=True) or {})
+        except ValueError as e:
+            return jsonify({'status': 'error', 'error': str(e)}), 400
+    return jsonify({'status': 'ok', **bet_limits.status()})
 
 
 @app.route('/api/my_bets/<int:bet_id>', methods=['POST', 'DELETE'])

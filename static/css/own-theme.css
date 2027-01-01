@@ -68,7 +68,7 @@ body.own-ui:not(.on-dashboard) .bottom-sheet, body.own-ui:not(.on-dashboard) .no
 body.own-ui:not(.on-dashboard) .card:hover, body.own-ui:not(.on-dashboard) .bet-card:hover,
 body.own-ui:not(.on-dashboard) .stat-card:hover, body.own-ui:not(.on-dashboard) .snapshot-card:hover,
 body.own-ui:not(.on-dashboard) .live-card:hover, body.own-ui:not(.on-dashboard) .action-btn:hover,
-body.own-ui:not(.on-dashboard) .icon-btn:hover, body.own-ui:not(.on-dashboard) .btn:hover {
+body.own-ui:not(.on-dashboard) .icon-btn:hover, body.own-ui:not(.on-dashboard) .btn:not(.btn-primary):hover {
     transform: none !important;
     box-shadow: none !important;
     background: var(--own-surface-2) !important;
