@@ -361,6 +361,15 @@ def schedule_app_extras():
         replace_existing=True, max_instances=1,
         misfire_grace_time=120, coalesce=True
     )
+    if getattr(Config, 'MY_BETS_PUSH_ENABLED', True):
+        from botcore import my_bets_push
+        sec = max(15, int(getattr(Config, 'MY_BETS_PUSH_SECONDS', 30)))
+        scheduler.add_job(
+            func=safe_job(my_bets_push.my_bets_push_job, "my_bets_push"),
+            trigger='interval', seconds=sec, id='my_bets_push',
+            replace_existing=True, max_instances=1,
+            misfire_grace_time=sec, coalesce=True
+        )
     if getattr(Config, 'LIVE_PROBABLE_ENABLED', True):
         from botcore import live_probable
         scheduler.add_job(

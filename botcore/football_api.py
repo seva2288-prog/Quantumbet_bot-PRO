@@ -456,6 +456,8 @@ class FootballAPI:
                     'home': halftime.get('home'),
                     'away': halftime.get('away')
                 },
+                # счёт основного времени: goals после доп. времени включает и его голы
+                'fulltime': score.get('fulltime') or {},
                 'status': status.get('short', 'NS'),
                 'status_long': status.get('long', ''),
                 'minute': status.get('elapsed', 0),
