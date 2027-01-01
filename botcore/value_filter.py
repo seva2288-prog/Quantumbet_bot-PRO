@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-Пометка ставок на победу (П1/П2) и тотал 2.5 «сильная» / «слабая» и две бумажные
+Пометка ставок на победу (П1/П2), азиатскую фору и тотал 2.5 «сильная» / «слабая» и две бумажные
 стратегии на её основе. Слабые победы бот не ставит, а пишет на бумагу (paper_weak_win); сильные с кэфом чуть
-выше честного (от 0%, а не от 2%) записываются как paper_strong_win. Тоталы только помечаются.
+выше честного (от 0%, а не от 2%) записываются как paper_strong_win. Форы и тоталы только помечаются.
 
 Ставка «кэф выше честного» сильная, если все признаки за команду, на которую ставим:
   деньги: в её последних матчах кэф к началу игры падал больше, чем у соперника
@@ -14,6 +14,9 @@
 
 Бэктест (project files backtest/higher_math/part5, пороги — медианы сезонов до 21/22):
 победы: сильные ROI +6.2 / +17.7 / +14.1 / +21.1% (12–17, 17–22, 22 – янв. 2026, 2026), слабые −5.3 / −9.4 / −30.7 / −15.8%.
+
+Фора (part7) — те же три признака за команду, на которую ставим: сильные ROI +6.8 / +6.1 / −5.6% (19–22,
+22 – янв. 2026, 2026 — всего 54 ставки), слабые −3.5 / −1.1 / −4.0%.
 
 Тотал 2.5 (part4), обе команды вместе:
   деньги: в их последних матчах кэф на ТБ к началу игры падал (для ТМ — рос), вес половинится за 3 матча, > VF_OVER;
@@ -53,16 +56,17 @@ K_CORNERS = .5 ** (1 / 3)
 RULE = 2                    # версия правила: метки прежней версии пересчитываются
 VERSION = 3                 # формат строк файла: после смены база скачивается заново
 WINS, TOTALS = ('П1', 'П2'), ('ТБ 2.5', 'ТМ 2.5')
+HANDICAP_WIN = {'Ф1': 'П1', 'Ф2': 'П2'}       # фора судится по признакам победы той же команды
 # стратегии «кэф выше честного»; движение линии, составы и пары выбирают ставку иначе
 SOURCES = ('value', '70_percent', 'probable', 'late_value', 'tm25_premium', 'tm25_standard',
-           'weak_win', 'strong_win')
+           'weak_win', 'strong_win', 'asian_ah')
 CUPS = ('uefa', 'cup', 'copa', 'coppa', 'coupe', 'pokal', 'beker', 'taça', 'taca', 'trophy', 'friendl')
 TAGS = ('strong', 'mixed', 'weak')
 TAG_RU = {'strong': 'Сильные', 'mixed': 'Обычные', 'weak': 'Слабые'}
 SIGNAL_RU = {'strong': '💪 Сильная ставка: все признаки за неё',
              'mixed': '▫️ Обычная ставка: признаки расходятся',
              'weak': '⚠️ Слабая ставка: все признаки против'}
-MARKET_RU = {'win': 'Победа', 'total': 'Тотал'}
+MARKET_RU = {'win': 'Победа', 'ah': 'Фора', 'total': 'Тотал'}
 
 _lock = Lock()
 _path = None
@@ -288,8 +292,18 @@ def team_key(name):
     return _teams.get(_norm(name))
 
 
+def market_of(selection):
+    if selection in WINS:
+        return 'win'
+    if selection in TOTALS:
+        return 'total'
+    return 'ah' if str(selection or '').split(' ')[0] in HANDICAP_WIN else None
+
+
 def assess(home, away, selection, day, league=''):
     """-> {'tag', 'line', 'shots', 'corners'} по матчам до day ('гггг-мм-дд') или None, если данных нет."""
+    if market_of(selection) == 'ah':
+        selection = HANDICAP_WIN[selection.split(' ')[0]]
     if selection not in WINS + TOTALS or any(w in str(league or '').lower() for w in CUPS):
         return None
     st = states()
@@ -408,7 +422,7 @@ def tag_picks():
     with ct._conn() as c:
         rows = c.execute("SELECT id, home, away, league, selection, created_at FROM clv_picks"
                          f" WHERE (strength IS NULL OR COALESCE(strength_rule, 1) < {RULE})"
-                         f" AND selection IN ({','.join('?' * len(WINS + TOTALS))})"
+                         f" AND (selection IN ({','.join('?' * len(WINS + TOTALS))}) OR selection LIKE 'Ф1 %' OR selection LIKE 'Ф2 %')"
                          f" AND source IN ({','.join('?' * len(src))})", WINS + TOTALS + src).fetchall()
     n = 0
     for r in rows:
@@ -449,7 +463,7 @@ def groups(now=None):
             k = (r['fixture_id'], r['selection'])
             if r['source'].startswith('paper_') == paper and k not in seen:
                 seen.add(k)
-                out['win' if r['selection'] in WINS else 'total', 'paper' if paper else 'real', r['strength']].append(r)
+                out[market_of(r['selection']), 'paper' if paper else 'real', r['strength']].append(r)
     return [(*k, v) for k, v in out.items() if v]
 
 
