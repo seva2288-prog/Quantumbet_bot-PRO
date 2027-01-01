@@ -232,6 +232,11 @@ function renderMarketInfo(best, m) {
     } else if (c && best.market_anchored) {
         clvLine = `<div>⏳ CLV посчитаем перед стартом матча</div>`;
     }
+    // пометка ставки на победу: движение линий и удары последних матчей за неё или против
+    const mark = c && { strong: ['💪 Сильная ставка', 'линии и удары за неё', 'var(--emerald-400)'],
+        weak: ['⚠️ Слабая ставка', 'линии и удары против', 'var(--gold-400)'] }[(c.strength || {})[DM_SEL_NAMES[dmBetSelection(m.bet)]]];
+    const strengthLine = mark
+        ? `<div><b style="color:${mark[2]};">${mark[0]}</b>: ${mark[1]}</div>` : '';
     // банкролл: ставка по дробному Келли от банка пользователя (вместо фиксированной суммы бота)
     let kellyLine = '';
     if (best.market_anchored && (m.result || 'pending') === 'pending' && typeof kellyStake === 'function' && bankroll) {
@@ -240,9 +245,9 @@ function renderMarketInfo(best, m) {
             ? `<div>💰 Ставка по Келли: <b style="color:var(--text-primary);">$${st.toFixed(2)}</b> (${bankroll.kelly_fraction} Келли, банк $${Number(bankroll.bank).toFixed(0)})</div>`
             : '';
     }
-    if (!parts.length && !takeLine && !clvLine && !kellyLine) return '';
+    if (!parts.length && !takeLine && !strengthLine && !clvLine && !kellyLine) return '';
     return `<div style="margin-top:6px;font-size:10px;color:var(--text-tertiary);line-height:1.5;">
-        ${parts.length ? '<div>' + parts.join(' • ') + '</div>' : ''}${takeLine}${kellyLine}${clvLine}</div>`;
+        ${parts.length ? '<div>' + parts.join(' • ') + '</div>' : ''}${strengthLine}${takeLine}${kellyLine}${clvLine}</div>`;
 }
 
 function dmClvHtml(d, m) {

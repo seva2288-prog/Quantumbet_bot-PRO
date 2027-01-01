@@ -86,6 +86,11 @@ def set_db_path(path):
                 settled_at TEXT,
                 UNIQUE(fixture_id, selection, source)
             )""")
+        # сильная/слабая ставка на победу (botcore/value_filter.py)
+        have = {r[1] for r in c.execute("PRAGMA table_info(clv_picks)")}
+        for col, typ in (('strength', 'TEXT'), ('strength_line', 'REAL'), ('strength_shots', 'REAL')):
+            if col not in have:
+                c.execute(f"ALTER TABLE clv_picks ADD COLUMN {col} {typ}")
         # 20.12.2026: пары двойного шанса переведены в бумагу — старые записи тоже (идемпотентно)
         c.execute("UPDATE OR IGNORE clv_picks SET source = 'paper_dc_pair' WHERE source = 'dc_pair'")
         # 27.12.2026: бумага Атлетик – Бетис (21.12, ТБ 2.75 @ 1.88) взята по устаревшей копии линии
@@ -191,10 +196,17 @@ def record_pick(match, source=None, best_bet=None, now=None):
                 (_iso(now or _utcnow()), src, int(fid), match.get('home', ''), match.get('away', ''),
                  match.get('league', ''), _iso(kick) if kick else None, sel,
                  str(bb.get('label', sel)), odds, str(bb.get('bookmaker') or '—')))
-            return cur.rowcount > 0
+            added = cur.rowcount > 0
     except Exception as e:
         logger.error(f"clv record_pick: {e}")
         return False
+    if added and sel in ('П1', 'П2'):
+        try:
+            from botcore import value_filter
+            value_filter.tag_picks()
+        except Exception as e:
+            logger.error(f"value_filter tag: {e}")
+    return added
 
 
 def update_kickoffs(match_times):
@@ -209,7 +221,8 @@ def update_kickoffs(match_times):
 
 def clv_by_fixture(fixture_ids):
     """{fixture_id: {'clv', 'close_odds', 'close_source', 'close_final', 'odds_taken'}} для карточек приложения.
-    Если по матчу несколько записей — берём ту, где CLV уже посчитан."""
+    Если по матчу несколько записей — берём ту, где CLV уже посчитан.
+    strength — пометки всех ставок матча на победу: {'П1': 'strong'}."""
     fids = sorted({int(f) for f in (fixture_ids or []) if str(f).isdigit()})
     if not fids:
         return {}
@@ -219,13 +232,17 @@ def clv_by_fixture(fixture_ids):
             for i in range(0, len(fids), 500):
                 chunk = fids[i:i + 500]
                 rows = c.execute(
-                    "SELECT fixture_id, clv, close_odds, close_source, close_final, odds_taken"
+                    "SELECT fixture_id, clv, close_odds, close_source, close_final, odds_taken, selection, strength"
                     f" FROM clv_picks WHERE fixture_id IN ({','.join('?' * len(chunk))})"
                     " AND source NOT LIKE 'paper\\_%' ESCAPE '\\'", chunk).fetchall()
                 for r in rows:
                     cur = out.get(r['fixture_id'])
+                    marks = cur['strength'] if cur else {}
                     if cur is None or (cur['clv'] is None and r['clv'] is not None):
-                        out[r['fixture_id']] = {k: r[k] for k in r.keys() if k != 'fixture_id'}
+                        out[r['fixture_id']] = {k: r[k] for k in r.keys() if k not in ('fixture_id', 'selection')}
+                    if r['strength']:
+                        marks[r['selection']] = r['strength']
+                    out[r['fixture_id']]['strength'] = marks
     except Exception as e:
         logger.error(f"clv_by_fixture: {e}")
     return out
@@ -457,6 +474,14 @@ def build_report(days=7, now=None):
                 f"({sa['n_clv']} замеров) | ROI {_fmt(sa['roi'])} ({sa['n_settled']})",
             _verdict(sa),
             ]
+    try:
+        from botcore import value_filter
+        sl = value_filter.report_lines(now)
+    except Exception as e:
+        logger.error(f"value_filter report: {e}")
+        sl = []
+    if sl:
+        msg += ["", "<b>Ставки на победу: сильные и слабые (за всё время):</b>"] + sl
     if paper_all:
         from botcore.strategy_auto import source_name
         groups = {}
