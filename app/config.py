@@ -166,6 +166,8 @@ class Config:
     # Бумага «Сильные победы» (paper_strong_win): все признаки за, кэф выше честного хотя бы на столько %
     STRONG_WIN_ENABLED = os.getenv("STRONG_WIN_ENABLED", "true").lower() in ("1", "true", "yes")
     STRONG_WIN_MIN_EDGE = float(os.getenv("STRONG_WIN_MIN_EDGE", "0"))
+    # То же на основной линии азиатской форы (paper_strong_ah), порог кэфа общий
+    STRONG_AH_ENABLED = os.getenv("STRONG_AH_ENABLED", "true").lower() in ("1", "true", "yes")
     # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
     # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
     AUTO_SEARCH_ENABLED = os.getenv("AUTO_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")

@@ -83,7 +83,8 @@ STRATEGIES = {
     'late85': {'name': "Поздний гол 85'+", 'journal': 'late85', 'metric': 'roi', 'target': 100, 'mode': 'real'},
 }
 # пишутся только на бумагу, автоматом не включаются (botcore/value_filter.py)
-PAPER_ONLY = {'strong_win': 'сильные победы', 'weak_win': 'слабые победы (пропущены)'}
+PAPER_ONLY = {'strong_win': 'сильные победы', 'strong_ah': 'сильные форы',
+              'weak_win': 'слабые победы (пропущены)'}
 _BY_SOURCE = {s: k for k, m in STRATEGIES.items() for s in m.get('sources', ())}
 
 _lock = RLock()

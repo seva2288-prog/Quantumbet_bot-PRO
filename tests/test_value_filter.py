@@ -211,6 +211,17 @@ def test_strong_win_paper(today, monkeypatch):
     assert 'strong_win' not in today.STRATEGIES                                 # автомат сам её в реальные не переведёт
 
 
+def test_strong_handicap_paper(today, monkeypatch):
+    monkeypatch.setattr('botcore.odds_age.is_stale', lambda *a, **k: False)
+    line = {'-0.5': {'H': 1.95, 'A': 1.95}, '-0.75': {'H': 2.2, 'A': 1.72}}
+    soft = {'-0.5': {'H': 2.02, 'A': 2.02}, '-0.75': {'H': 2.4, 'A': 1.9}}
+    o = {**odds(home=1.9), 'asian': {'Pinnacle': {'ah': line}, 'Bet365': {'ah': soft}}}
+    assert vf.record_strong([fixture(o=o)]) == 1 and vf.record_strong([fixture(o=o)]) == 0
+    assert sources() == [(9, 'paper_strong_ah', 'Ф1 -0.5')]                     # сильная сторона, только основная линия
+    assert 'strong_ah' not in today.STRATEGIES
+    assert vf.strong_ah_pick('Arsenal', 'Chelsea', '', {'asian': {'Pinnacle': {'ah': line}, 'Bet365': {'ah': line}}}) is None
+
+
 def test_strong_win_needs_price_above_fair(today, monkeypatch):
     monkeypatch.setattr('botcore.odds_age.is_stale', lambda *a, **k: False)
     assert vf.record_strong([fixture(o=odds(home=2.01))]) == 0

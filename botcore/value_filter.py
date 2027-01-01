@@ -2,7 +2,7 @@
 """
 Пометка ставок на победу (П1/П2), азиатскую фору и тотал 2.5 «сильная» / «слабая» и две бумажные
 стратегии на её основе. Слабые победы бот не ставит, а пишет на бумагу (paper_weak_win); сильные с кэфом чуть
-выше честного (от 0%, а не от 2%) записываются как paper_strong_win. Форы и тоталы только помечаются.
+выше честного (от 0%, а не от 2%) записываются как paper_strong_win, такие же форы — как paper_strong_ah. Тоталы только помечаются.
 
 Ставка «кэф выше честного» сильная, если все признаки за команду, на которую ставим:
   деньги: в её последних матчах кэф к началу игры падал больше, чем у соперника
@@ -16,7 +16,8 @@
 победы: сильные ROI +6.2 / +17.7 / +14.1 / +21.1% (12–17, 17–22, 22 – янв. 2026, 2026), слабые −5.3 / −9.4 / −30.7 / −15.8%.
 
 Фора (part7) — те же три признака за команду, на которую ставим: сильные ROI +6.8 / +6.1 / −5.6% (19–22,
-22 – янв. 2026, 2026 — всего 54 ставки), слабые −3.5 / −1.1 / −4.0%.
+22 – янв. 2026, 2026 — всего 54 ставки), слабые −3.5 / −1.1 / −4.0%. Проверка готового правила на 2005–2018 (part8):
++4.1 / +3.4% против −8.6 / −4.8%.
 
 Тотал 2.5 (part4), обе команды вместе:
   деньги: в их последних матчах кэф на ТБ к началу игры падал (для ТМ — рос), вес половинится за 3 матча, > VF_OVER;
@@ -59,7 +60,7 @@ WINS, TOTALS = ('П1', 'П2'), ('ТБ 2.5', 'ТМ 2.5')
 HANDICAP_WIN = {'Ф1': 'П1', 'Ф2': 'П2'}       # фора судится по признакам победы той же команды
 # стратегии «кэф выше честного»; движение линии, составы и пары выбирают ставку иначе
 SOURCES = ('value', '70_percent', 'probable', 'late_value', 'tm25_premium', 'tm25_standard',
-           'weak_win', 'strong_win', 'asian_ah')
+           'weak_win', 'strong_win', 'asian_ah', 'strong_ah')
 CUPS = ('uefa', 'cup', 'copa', 'coppa', 'coupe', 'pokal', 'beker', 'taça', 'taca', 'trophy', 'friendl')
 TAGS = ('strong', 'mixed', 'weak')
 TAG_RU = {'strong': 'Сильные', 'mixed': 'Обычные', 'weak': 'Слабые'}
@@ -380,9 +381,24 @@ def strong_pick(home, away, league, odds_data, day=None):
     return None
 
 
+def strong_ah_pick(home, away, league, odds_data, day=None):
+    """Сильная фора на основной линии Pinnacle с кэфом конторы выше честного -> строка asian.evaluate или None."""
+    from botcore import asian
+    day = day or datetime.now(timezone.utc).date().isoformat()
+    for row in asian.evaluate(odds_data, line_range=0):
+        if row['kind'] == 'ah' and Config.STRONG_WIN_MIN_EDGE < row['edge'] * 100 <= Config.MARKET_MAX_EDGE:
+            r = assess(home, away, row['label'], day, league)
+            if r and r['tag'] == 'strong':
+                return {'type': 'asian', 'label': row['label'], 'odds': row['odds'], 'bookmaker': row['bookmaker'],
+                        'prob': round(row['prob'] * 100, 1)}
+    return None
+
+
 def record_strong(matches, get_odds=None, record=None, parse_time=None):
-    """Бумага «Сильные победы»: одна ставка на матч. -> число новых записей."""
-    if not (Config.VALUE_FILTER_ENABLED and Config.STRONG_WIN_ENABLED):
+    """Бумага «Сильные победы» и «Сильные форы»: по одной ставке каждого вида на матч. -> число новых записей."""
+    kinds = [(s, f) for s, f, on in (('strong_win', strong_pick, Config.STRONG_WIN_ENABLED),
+                                     ('strong_ah', strong_ah_pick, Config.STRONG_AH_ENABLED)) if on]
+    if not (Config.VALUE_FILTER_ENABLED and kinds):
         return 0
     from botcore import odds_age, strategy_auto
     if get_odds is None:
@@ -397,19 +413,24 @@ def record_strong(matches, get_odds=None, record=None, parse_time=None):
         home, away = ((teams.get(k) or {}).get('name', '') for k in ('home', 'away'))
         fid = fx.get('id')
         if (not fid or ((fx.get('status') or {}).get('short') or 'NS') not in ('NS', 'TBD')
-                or not st.get(team_key(home)) or not st.get(team_key(away))
-                or strategy_auto.recorded(fid, 'strong_win')):
+                or not st.get(team_key(home)) or not st.get(team_key(away))):
+            continue
+        todo = [(s, f) for s, f in kinds if not strategy_auto.recorded(fid, s)]
+        if not todo:
             continue
         try:
             fo = match.get('_preloaded_odds') or get_odds(fid)
-            row = strong_pick(home, away, lg.get('name'), fo) if fo and not odds_age.is_stale(fo) else None
-            if row and record({'fixture_id': fid, 'home': home, 'away': away, 'league': lg.get('name', ''),
-                               'league_id': lg.get('id'), 'match_time': parse_time(fx.get('date', ''))},
-                              source='paper_strong_win', best_bet=row):
-                added += 1
+            if not fo or odds_age.is_stale(fo):
+                continue
+            for source, pick in todo:
+                row = pick(home, away, lg.get('name'), fo)
+                if row and record({'fixture_id': fid, 'home': home, 'away': away, 'league': lg.get('name', ''),
+                                   'league_id': lg.get('id'), 'match_time': parse_time(fx.get('date', ''))},
+                                  source='paper_' + source, best_bet=row):
+                    added += 1
         except Exception as e:
-            logger.error(f"[strong_win] {fid}: {e}")
-    logger.info(f"📝 Сильные победы (бумага): новых записей {added}")
+            logger.error(f"[strong] {fid}: {e}")
+    logger.info(f"📝 Сильные победы и форы (бумага): новых записей {added}")
     return added
 
 
