@@ -154,6 +154,11 @@ class Config:
     LATE_SCAN_ENABLED = os.getenv("LATE_SCAN_ENABLED", "true").lower() in ("1", "true", "yes")
     LATE_SCAN_HOURS = float(os.getenv("LATE_SCAN_HOURS", "3"))
     LATE_SCAN_MIN_EDGE = float(os.getenv("LATE_SCAN_MIN_EDGE", "2"))
+    # Бумага «Фаворит и ТБ растут вместе» (botcore/fav_over.py): ТБ 2.5 перед матчем, если у Pinnacle
+    # выросли и тотал (сдвиг logit), и преимущество фаворита (голы). Пороги — из бэктеста 19/20–21/22.
+    FAV_OVER_ENABLED = os.getenv("FAV_OVER_ENABLED", "true").lower() in ("1", "true", "yes")
+    FAV_OVER_MIN_TOTAL = float(os.getenv("FAV_OVER_MIN_TOTAL", "0.095"))
+    FAV_OVER_MIN_SUP = float(os.getenv("FAV_OVER_MIN_SUP", "0.125"))
     # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
     # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
     AUTO_SEARCH_ENABLED = os.getenv("AUTO_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")

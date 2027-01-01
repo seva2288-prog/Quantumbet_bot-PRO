@@ -191,7 +191,7 @@ def line_watch_job(fixtures=None, fetch_league=None, notify=None, now=None):
     """Снимок линии Pinnacle по лигам приложения + пуш о падениях. -> число новых точек."""
     if not getattr(Config, 'LINE_WATCH_ENABLED', True):
         return 0
-    from botcore import app_tools, experiment
+    from botcore import app_tools, experiment, fav_over
     if fixtures is None:
         fixtures = app_tools.upcoming_fixtures()
     if fetch_league is None:
@@ -230,6 +230,10 @@ def line_watch_job(fixtures=None, fetch_league=None, notify=None, now=None):
                         late_pick(fo, rec, f.get('ts'), now_ts)
                 except Exception as e:
                     logger.error(f"late_pick {key}: {e}")
+                try:
+                    fav_over.check(rec, fo, now_ts)
+                except Exception as e:
+                    logger.error(f"fav_over {key}: {e}")
                 drops = check_drops(rec)
                 if not drops:
                     continue

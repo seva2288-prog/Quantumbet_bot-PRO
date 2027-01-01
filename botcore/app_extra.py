@@ -109,6 +109,12 @@ PAPER = {
     'paper_late_value': {'name': 'Поздний скан (за 3 ч)', 'target': 50,
                          'rule': 'За 3 часа до начала: кэф конторы выше честной цены Pinnacle на 2–15%. Ставка: этот исход.',
                          'backtest': 'Бэктест: ближе к закрытию перевес мягких контор больше; средние лиги +5–7%, низшие +3.5–4.7% ROI.'},
+    'paper_fav_over': {'name': 'Фаворит и ТБ растут вместе', 'target': 300, 'metric': 'roi',
+                       'rule': 'К началу матча Pinnacle поднял и шансы ТБ 2.5 (примерно на 2,4 п.п. и больше), и '
+                               'преимущество фаворита (на 0,125 гола и больше). Ставка: ТБ 2.5 по лучшему кэфу. '
+                               'Считаем по прибыли, CLV здесь не показатель.',
+                       'backtest': 'Бэктест: +7.0% (2019–2022), +5.5% (2022 – янв. 2026), +1.0% в 2026; '
+                                   'последние два сезона в небольшом минусе.'},
     'paper_asian_ah': {'name': 'Азиатская фора', 'target': 50,
                        'rule': 'Лиги рыночных стратегий, любая линия форы (±0.25, ±0.75, ±1 …): кэф конторы выше '
                                'честной цены Pinnacle на той же линии на 2–15%. Одна ставка на матч.',
@@ -148,7 +154,7 @@ def paper_summary(limit=30):
         s['profit'] = round(sum(r['profit'] or 0 for r in settled), 2)
         s['wins'] = sum(1 for r in settled if r['result'] == 'win')
         st = auto.get(key) or {}
-        out.append({'source': src, **meta, **s, 'progress': min(100, round(s['n_clv'] / meta['target'] * 100)),
+        out.append({'source': src, **meta, **s, 'progress': min(100, round(s['settled' if meta.get('metric') == 'roi' else 'n_clv'] / meta['target'] * 100)),
                     'verdict': st.get('verdict', 'wait'), 'verdict_text': st.get('verdict_text', ''),
                     'mode': st.get('mode', 'paper'), 'recent': sub[:limit]})
     return {'strategies': out}
