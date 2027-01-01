@@ -82,6 +82,8 @@ STRATEGIES = {
                      'target': 100},
     'late85': {'name': "Поздний гол 85'+", 'journal': 'late85', 'metric': 'roi', 'target': 100, 'mode': 'real'},
 }
+# пишутся только на бумагу, автоматом не включаются (botcore/value_filter.py)
+PAPER_ONLY = {'strong_win': 'сильные победы', 'weak_win': 'слабые победы (пропущены)'}
 _BY_SOURCE = {s: k for k, m in STRATEGIES.items() for s in m.get('sources', ())}
 
 _lock = RLock()
@@ -170,7 +172,8 @@ def source_name(source):
     """Подпись источника для отчётов: 'paper_value' -> 'Бумага: Value'."""
     key = _BY_SOURCE.get(base_source(source))
     if key is None:
-        return str(source or '—')
+        extra = PAPER_ONLY.get(base_source(source))
+        return f'Бумага: {extra}' if extra else str(source or '—')
     name = STRATEGIES[key]['name']
     if not str(source).startswith('paper_'):
         return name
@@ -183,16 +186,26 @@ def source_name(source):
 def split_picks(picks):
     """Кандидаты реальных стратегий -> те, что можно ставить. Переведённые на бумагу
     записываются в CLV-трекер как paper_*, выключенные отбрасываются."""
-    from botcore import clv_tracker
+    from botcore import clv_tracker, value_filter
     out = []
     for p in picks or []:
         src = p.get('source') or 'line_movement'
         m = mode_of_source(src)
         if m == 'real':
-            out.append(p)
+            if not _weak(value_filter, p):
+                out.append(p)
         elif m == 'paper' and not recorded(p.get('fixture_id'), src):     # одна запись на матч
             clv_tracker.record_pick(p, source='paper_' + base_source(src))
     return out
+
+
+def _weak(value_filter, pick):
+    """Слабая победа: пропустить. Сбой проверки ставку не отменяет."""
+    try:
+        return value_filter.skip_weak(pick)
+    except Exception as e:
+        logger.error(f"value_filter skip_weak: {e}")
+        return False
 
 
 def submit(match, source=None, best_bet=None):
@@ -207,10 +220,12 @@ def submit(match, source=None, best_bet=None):
         return False
     if m == 'paper':
         return clv_tracker.record_pick(match, source='paper_' + base, best_bet=best_bet)
-    from botcore import lm_helpers
+    from botcore import lm_helpers, value_filter
     if recorded(match.get('fixture_id'), base, best_bet):
         return False
     md = _signal(match, base, best_bet)
+    if _weak(value_filter, md):
+        return False
     if lm_helpers.has_signal(md):
         return clv_tracker.record_pick(match, source='paper_' + base, best_bet=best_bet)
     if not clv_tracker.record_pick(match, source=base, best_bet=best_bet):

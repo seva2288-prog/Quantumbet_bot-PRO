@@ -159,8 +159,13 @@ class Config:
     FAV_OVER_ENABLED = os.getenv("FAV_OVER_ENABLED", "true").lower() in ("1", "true", "yes")
     FAV_OVER_MIN_TOTAL = float(os.getenv("FAV_OVER_MIN_TOTAL", "0.095"))
     FAV_OVER_MIN_SUP = float(os.getenv("FAV_OVER_MIN_SUP", "0.125"))
-    # Пометка ставок на победу и тотал 2.5 «сильная» / «слабая» (botcore/value_filter.py): только счёт, ставки не меняет
+    # Пометка ставок на победу и тотал 2.5 «сильная» / «слабая» (botcore/value_filter.py)
     VALUE_FILTER_ENABLED = os.getenv("VALUE_FILTER_ENABLED", "true").lower() in ("1", "true", "yes")
+    # Слабые победы не ставим, а пишем на бумагу (paper_weak_win): видно, помогает ли пропуск
+    WEAK_WIN_SKIP_ENABLED = os.getenv("WEAK_WIN_SKIP_ENABLED", "true").lower() in ("1", "true", "yes")
+    # Бумага «Сильные победы» (paper_strong_win): все признаки за, кэф выше честного хотя бы на столько %
+    STRONG_WIN_ENABLED = os.getenv("STRONG_WIN_ENABLED", "true").lower() in ("1", "true", "yes")
+    STRONG_WIN_MIN_EDGE = float(os.getenv("STRONG_WIN_MIN_EDGE", "0"))
     # Автопоиск (то же, что /update) по расписанию в эти часы МСК. Раньше был интервал «раз в 6 ч
     # от старта процесса»: каждый деплой сбрасывал таймер, и поиск переставал запускаться.
     AUTO_SEARCH_ENABLED = os.getenv("AUTO_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")
